@@ -517,19 +517,19 @@ class AppState(val context: Context) {
         if (voice != null && voices.none { it.name == voice?.name }) voice = null
     }
 
-    fun setVoice(v: VoiceOption?) {
+    fun chooseVoice(v: VoiceOption?) {
         voice = v
         changed()
         reader.applyVoiceSettings()
     }
 
-    fun setSpeed(v: Float) {
+    fun changeSpeed(v: Float) {
         speed = v
         changed()
         reader.applyVoiceSettings()
     }
 
-    fun setPitch(v: Float) {
+    fun changePitch(v: Float) {
         pitch = v
         changed()
         reader.applyVoiceSettings()

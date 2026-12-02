@@ -311,7 +311,7 @@ fun NowPlayingScreen() {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (s in listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)) {
                     ChoiceChip("${s}x", state.speed == s, Modifier.weight(1f).border(1.dp, AppColors.border, RoundedCornerShape(12.dp))) {
-                        state.setSpeed(s)
+                        state.changeSpeed(s)
                     }
                 }
             }

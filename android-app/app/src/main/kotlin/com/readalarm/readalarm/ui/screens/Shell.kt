@@ -229,15 +229,15 @@ fun SettingsScreen() {
                             Icon(Icons.Rounded.ChevronRight, null, tint = AppColors.textMuted)
                         }
                         DropdownMenu(voiceMenu, onDismissRequest = { voiceMenu = false }) {
-                            DropdownMenuItem(text = { Text("Default voice") }, onClick = { state.setVoice(null); voiceMenu = false })
+                            DropdownMenuItem(text = { Text("Default voice") }, onClick = { state.chooseVoice(null); voiceMenu = false })
                             for (v in state.voices) {
-                                DropdownMenuItem(text = { Text(v.label) }, onClick = { state.setVoice(v); voiceMenu = false })
+                                DropdownMenuItem(text = { Text(v.label) }, onClick = { state.chooseVoice(v); voiceMenu = false })
                             }
                         }
                     }
                     HorizontalDivider(color = AppColors.border)
-                    SliderRow("Speed", state.speed, locked = false, onLocked = {}) { state.setSpeed(it) }
-                    SliderRow("Pitch", state.pitch, locked = !state.isPremium, onLocked = { nav.paywall() }) { state.setPitch(it) }
+                    SliderRow("Speed", state.speed, locked = false, onLocked = {}) { state.changeSpeed(it) }
+                    SliderRow("Pitch", state.pitch, locked = !state.isPremium, onLocked = { nav.paywall() }) { state.changePitch(it) }
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
                         TextButton(onClick = { state.previewVoice() }, enabled = !state.reader.active) {
                             Icon(Icons.Rounded.PlayCircleOutline, null, tint = AppColors.orange)
