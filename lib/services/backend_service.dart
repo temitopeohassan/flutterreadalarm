@@ -24,7 +24,7 @@ class BackendConfig {
       defaultValue: 'https://readalarm.net');
   static const apiKey = String.fromEnvironment('READALARM_API_KEY');
   static const appVersion =
-      String.fromEnvironment('READALARM_VERSION', defaultValue: '0.1.1');
+      String.fromEnvironment('READALARM_VERSION', defaultValue: '0.1.2');
 }
 
 abstract class BackendService {
