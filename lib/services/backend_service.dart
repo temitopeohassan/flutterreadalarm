@@ -163,11 +163,29 @@ class HttpBackend implements BackendService {
       final response =
           await request.close().timeout(const Duration(seconds: 30));
       final text = await response.transform(utf8.decoder).join();
-      final answer = jsonDecode(text);
-      if (response.statusCode != 200 ||
-          answer is! Map ||
-          answer['ok'] != true) {
-        final error = answer is Map ? answer['error'] : text;
+      // The API always answers JSON. Anything else (a hosting error page,
+      // a firewall or captive-portal page) means the request never reached
+      // it: say so, rather than fail on "<!DOCTYPE html>".
+      final type = response.headers.contentType?.mimeType ?? '';
+      Object? answer;
+      if (type.contains('json')) {
+        try {
+          answer = jsonDecode(text);
+        } catch (_) {}
+      }
+      if (answer is! Map) {
+        final title = RegExp(r'<title>([^<]{0,80})', caseSensitive: false)
+            .firstMatch(text)
+            ?.group(1)
+            ?.trim();
+        _status = '$what: server answered ${response.statusCode} with '
+            '${text.trimLeft().startsWith('<') ? 'a web page${title == null ? '' : ' "$title"'}' : 'something other than the API'}';
+        logEvent('Server: $_status. Retrying when online');
+        await _retryLater();
+        return null;
+      }
+      if (response.statusCode != 200 || answer['ok'] != true) {
+        final error = answer['error'];
         _status = '$what refused (${response.statusCode} $error)';
         logEvent('Server: $_status');
         if (response.statusCode >= 500) await _retryLater();
@@ -226,14 +244,27 @@ class HttpBackend implements BackendService {
   @override
   Future<void> syncAlarms(List<ReadingAlarm> alarms) async {
     final now = DateTime.now();
-    final answer = await _post('alarms-sync.php', {
-      'alarms': [for (final a in alarms) alarmForServer(a, now)],
-    });
+    final list = [for (final a in alarms) alarmForServer(a, now)];
+    // The same alarms the server took recently: nothing to send.
+    final body = jsonEncode(list);
+    final last = _lastSyncedAt;
+    if (body == _lastSynced &&
+        _identity['dirty'] != true &&
+        last != null &&
+        now.difference(last) < const Duration(minutes: 30)) {
+      return;
+    }
+    final answer = await _post('alarms-sync.php', {'alarms': list});
     if (answer != null) {
+      _lastSynced = body;
+      _lastSyncedAt = now;
       await _setDirty(false);
       logEvent('Server: ${alarms.length} alarms in step');
     }
   }
+
+  String? _lastSynced;
+  DateTime? _lastSyncedAt;
 
   @override
   Future<void> setPushToken(String? token) async {

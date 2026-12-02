@@ -118,6 +118,8 @@ class AndroidPermissionService implements PermissionService {
           return AutoStartPage.battery;
         case 'manager':
           return AutoStartPage.phoneManager;
+        case 'appinfo':
+          return AutoStartPage.appInfo; // Already open.
       }
     } catch (e) {
       debugPrint('Opening auto-start settings failed: $e');

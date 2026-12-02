@@ -63,11 +63,18 @@ class AlarmRingService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val id = intent?.getIntExtra(AlarmEngine.EXTRA_ID, -1) ?: -1
         val notification = notification(id)
-        if (Build.VERSION.SDK_INT >= 29) {
-            startForeground(id.coerceAtLeast(1), notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
-        } else {
-            startForeground(id.coerceAtLeast(1), notification)
+        try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                startForeground(id.coerceAtLeast(1), notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+            } else {
+                startForeground(id.coerceAtLeast(1), notification)
+            }
+        } catch (e: Exception) {
+            // Can't show the ringing alert: ring anyway, as a plain alert.
+            AlarmEngine.log(this, "Alarm $id: ringing service refused (${e.javaClass.simpleName})")
+            getSystemService(NotificationManager::class.java).notify(id.coerceAtLeast(1), notification)
         }
+        AlarmEngine.log(this, "Alarm $id: ringing (sound, full-screen alert posted)")
         if (id < 0) {
             stopSelf()
             return START_NOT_STICKY
@@ -90,6 +97,7 @@ class AlarmRingService : Service() {
             )
         } catch (e: Exception) {
             // The notification's full-screen intent covers it.
+            AlarmEngine.log(this, "Alarm $id: couldn't open the screen directly (${e.javaClass.simpleName})")
         }
         return START_NOT_STICKY
     }
@@ -205,6 +213,9 @@ class AlarmReceiver : BroadcastReceiver() {
             .apply { acquire(10_000L) }
         try {
             val id = intent.getIntExtra(AlarmEngine.EXTRA_ID, -1)
+            // First thing, so a report tells "Android never fired the alarm"
+            // from "it fired, but nothing rang or nobody opened it".
+            AlarmEngine.log(context, "Receiver: ${intent.action?.substringAfterLast('.')}${if (id >= 0) " for $id" else ""}")
             when (intent.action) {
                 AlarmEngine.ACTION_RING -> if (id >= 0) AlarmEngine.ring(context, id, AlarmEngine.Source.ALARM)
                 AlarmEngine.ACTION_SNOOZE -> if (id >= 0) AlarmEngine.snooze(context, id)
