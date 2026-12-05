@@ -246,7 +246,38 @@ private fun brandFor(manufacturer: String): String {
     }
 }
 
-/** The phone maker's auto-start guide. Android can't check this setting, so the user confirms it. */
+/** Where to turn auto-start on by hand, when no app may open the screen. */
+private val manualPaths = mapOf(
+    "Tecno / Infinix / itel" to "Open the Phone Master app from your home screen → Toolbox → Auto-start management " +
+        "(on some models: App management → Auto-start) → turn on ReadAlarm.",
+    "Xiaomi / Redmi / Poco" to "Settings → Apps → Manage apps → ReadAlarm → turn on Autostart. " +
+        "On the same page: Battery saver → No restrictions.",
+    "Samsung" to "Settings → Battery (or Device care → Battery) → Background usage limits → Never sleeping apps → add ReadAlarm.",
+    "Oppo / Realme / OnePlus" to "Settings → Apps → App management → ReadAlarm → Battery usage → turn on " +
+        "Allow auto launch and Allow background activity.",
+    "Vivo" to "Open i Manager → App manager → Autostart manager → turn on ReadAlarm. " +
+        "Then Settings → Battery → Background power consumption → ReadAlarm → allow.",
+    "Huawei / Honor" to "Settings → Battery → App launch → ReadAlarm → switch off Manage automatically, " +
+        "then turn on Auto-launch, Secondary launch and Run in background.",
+    "Other" to "Settings → Apps → ReadAlarm → Battery → Unrestricted (or Allow background activity).",
+)
+
+/** The phone maker's app that holds the setting, to open from its launcher entry. */
+private val managerApps = mapOf(
+    "Tecno / Infinix / itel" to listOf("com.transsion.phonemaster"),
+    "Xiaomi / Redmi / Poco" to listOf("com.miui.securitycenter"),
+    "Samsung" to listOf("com.samsung.android.lool", "com.samsung.android.sm"),
+    "Oppo / Realme / OnePlus" to listOf("com.coloros.safecenter", "com.oplus.safecenter"),
+    "Vivo" to listOf("com.iqoo.secure", "com.vivo.permissionmanager"),
+    "Huawei / Honor" to listOf("com.huawei.systemmanager", "com.hihonor.systemmanager"),
+)
+
+/**
+ * The phone maker's auto-start guide. Android has no way to read this
+ * setting, so ReadAlarm records it only as far as it can tell: confirmed
+ * if the setting's screen really opened, otherwise the user's own word,
+ * and a missed alarm afterwards undoes either.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AutoStartGuide(onNext: () -> Unit) {
@@ -255,7 +286,10 @@ fun AutoStartGuide(onNext: () -> Unit) {
     val activity = LocalActivity.current
     var brand by remember { mutableStateOf(brandFor("${Build.MANUFACTURER} ${Build.BRAND}")) }
     var opening by remember { mutableStateOf(false) }
+    // null: not tried yet; true: a settings screen showed; false: none would open.
+    var opened by remember { mutableStateOf<Boolean?>(if (state.autoStartScreenOpened) true else null) }
     val steps = guides.getValue(brand)
+    val manager = managerApps[brand].orEmpty().firstOrNull { activity.packageManager.getLaunchIntentForPackage(it) != null }
 
     fun open() {
         opening = true
@@ -264,16 +298,29 @@ fun AutoStartGuide(onNext: () -> Unit) {
                 opening = false
                 logEvent("Auto-start settings: ${result["log"]}")
                 when (result["kind"]) {
-                    "autostart" -> {}
-                    "battery" -> nav.snack("Open Background usage limits and add ReadAlarm to Never sleeping apps.")
-                    "manager" -> nav.snack("Look for Auto-start management (sometimes under Toolbox or App management) and turn ReadAlarm on.")
-                    "appinfo" -> appInfoHint(nav, brand)
-                    else -> {
-                        com.readalarm.readalarm.services.Permissions.openAppSettings(activity)
-                        appInfoHint(nav, brand)
+                    "autostart", "battery", "manager" -> {
+                        opened = true
+                        state.autoStartOpened()
+                        when (result["kind"]) {
+                            "battery" -> nav.snack("Open Background usage limits and add ReadAlarm to Never sleeping apps.")
+                            "manager" -> nav.snack("Look for Auto-start management (sometimes under Toolbox or App management) and turn ReadAlarm on.")
+                        }
                     }
+                    // Nothing would open: say exactly where to go instead.
+                    else -> opened = false
                 }
             }
+        }
+    }
+
+    /** Opens the maker's app the way the user would, from its launcher entry. */
+    fun openManager(pkg: String) {
+        val intent = activity.packageManager.getLaunchIntentForPackage(pkg) ?: return
+        try {
+            activity.startActivity(intent)
+            logEvent("Auto-start: opened $pkg from its launcher entry")
+        } catch (e: Exception) {
+            nav.snack("Couldn't open it. Open it from your home screen instead.")
         }
     }
 
@@ -282,49 +329,77 @@ fun AutoStartGuide(onNext: () -> Unit) {
         VGap(20.dp)
         Title("One more step for your phone")
         VGap(8.dp)
-        BodyText("Some phone brands close apps in the background. Pick yours and follow the steps.", Modifier.fillMaxWidth(), center = true)
+        BodyText(
+            "Some phone brands close apps in the background, and then their alarms don't arrive. Pick yours and follow the steps.",
+            Modifier.fillMaxWidth(), center = true,
+        )
         VGap(16.dp)
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             for (b in guides.keys) ChoiceChip(b, b == brand) { brand = b }
         }
         VGap(16.dp)
-        AppCard {
-            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                steps.forEachIndexed { i, step ->
-                    Row {
-                        Box(Modifier.size(24.dp).background(AppColors.peach, CircleShape), contentAlignment = Alignment.Center) {
-                            Text("${i + 1}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AppColors.orangeDark)
-                        }
-                        Gap(12.dp)
-                        Text(step, fontSize = 14.sp, color = AppColors.textPrimary, lineHeight = 20.sp)
+        if (opened == false) {
+            // The phone wouldn't let ReadAlarm open the setting.
+            AppCard(color = AppColors.peach) {
+                Column {
+                    Text("Your phone doesn't let apps open this setting", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = AppColors.textPrimary)
+                    VGap(8.dp)
+                    Text("Turn it on yourself:", fontSize = 14.sp, color = AppColors.textSecondary)
+                    VGap(6.dp)
+                    Text(manualPaths.getValue(brand), fontSize = 15.sp, color = AppColors.textPrimary, lineHeight = 22.sp)
+                }
+            }
+            if (manager != null) {
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                    TextButton(onClick = { openManager(manager) }) {
+                        Icon(Icons.Rounded.OpenInNew, null, Modifier.size(18.dp), tint = AppColors.orange)
+                        Gap(6.dp)
+                        Text("Open ${if (brand.startsWith("Tecno")) "Phone Master" else "the phone's manager app"}", color = AppColors.orange)
                     }
                 }
             }
-        }
-        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-            TextButton(onClick = ::open, enabled = !opening) {
-                Icon(Icons.Rounded.OpenInNew, null, Modifier.size(18.dp), tint = AppColors.orange)
-                Gap(6.dp)
-                Text(if (opening) "Opening…" else "Open auto-start settings", color = AppColors.orange)
+            VGap(12.dp)
+            PrimaryButton("I've turned it on there") {
+                state.confirmAutoStart()
+                onNext()
             }
-        }
-        VGap(12.dp)
-        PrimaryButton("I've done this") {
-            state.requestPermission("autoStart")
-            onNext()
+            MutedText(
+                "ReadAlarm can't check this setting on your phone. If an alarm doesn't ring, it will tell you.",
+                Modifier.fillMaxWidth().padding(top = 6.dp), center = true,
+            )
+        } else {
+            AppCard {
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    steps.forEachIndexed { i, step ->
+                        Row {
+                            Box(Modifier.size(24.dp).background(AppColors.peach, CircleShape), contentAlignment = Alignment.Center) {
+                                Text("${i + 1}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AppColors.orangeDark)
+                            }
+                            Gap(12.dp)
+                            Text(step, fontSize = 14.sp, color = AppColors.textPrimary, lineHeight = 20.sp)
+                        }
+                    }
+                }
+            }
+            VGap(12.dp)
+            if (opened == true) {
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                    TextButton(onClick = ::open, enabled = !opening) {
+                        Text(if (opening) "Opening…" else "Open it again", color = AppColors.orange)
+                    }
+                }
+                PrimaryButton("I've turned it on") {
+                    state.confirmAutoStart()
+                    onNext()
+                }
+            } else {
+                // Recorded only once the setting's screen has really opened.
+                PrimaryButton(if (opening) "Opening…" else "Open auto-start settings", icon = Icons.Rounded.OpenInNew, enabled = !opening) { open() }
+            }
         }
         TextButton(onClick = onNext, Modifier.fillMaxWidth()) { Text("Skip for now", color = AppColors.textSecondary) }
     }
 }
-
-private fun appInfoHint(nav: com.readalarm.readalarm.ui.Nav, brand: String) = nav.snack(
-    if (brand == "Tecno / Infinix / itel") {
-        "Phone Master won't let apps open it. Open Phone Master yourself → Toolbox (or App management) → " +
-            "Auto-start management, and turn ReadAlarm on."
-    } else {
-        "No separate auto-start page was found on this phone. Open Battery and allow ReadAlarm to run in the background."
-    },
-)
 
 @Composable
 private fun FirstBook(onFinish: () -> Unit) {

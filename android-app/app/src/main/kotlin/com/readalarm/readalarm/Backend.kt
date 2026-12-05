@@ -83,6 +83,10 @@ class Backend(private val context: Context) {
             conn.readTimeout = 30_000
             conn.doOutput = true
             conn.setRequestProperty("Content-Type", "application/json")
+            // A named app client, not Java's default "Dalvik/…", which bot
+            // checks on shared hosting often block.
+            conn.setRequestProperty("User-Agent", "ReadAlarm/${BuildConfig.VERSION_NAME} (Android ${android.os.Build.VERSION.RELEASE})")
+            conn.setRequestProperty("Accept", "application/json")
             if (BuildConfig.API_KEY.isNotEmpty()) conn.setRequestProperty("X-ReadAlarm-Key", BuildConfig.API_KEY)
             conn.outputStream.use { it.write(body.toString().toByteArray()) }
             val code = conn.responseCode

@@ -42,6 +42,24 @@ enum class AlarmSaveStatus { SAVED, LIMIT_REACHED, IN_PAST, CLASH }
 
 data class AlarmSaveResult(val status: AlarmSaveStatus, val clash: ReadingAlarm? = null)
 
+/** A ring Android never delivered, for the warning on Home. */
+data class MissedRing(val alarmId: String, val bookTitle: String, val due: LocalDateTime)
+
+/** Auto-start, as far as ReadAlarm can tell. */
+enum class AutoStartState {
+    /** The phone has no auto-start setting (Pixel and most others). */
+    NOT_NEEDED,
+
+    /** The setting's screen opened and the user said it's on. */
+    CONFIRMED,
+
+    /** The phone wouldn't let ReadAlarm open the screen; the user says they turned it on there. */
+    SELF_REPORTED,
+
+    /** Not done yet, or an alarm was missed since. */
+    NEEDED,
+}
+
 /**
  * The app's state, saved to state.json (the Flutter app's format) after
  * every change. Compose reads it directly: fields are snapshot state.
@@ -64,6 +82,9 @@ class AppState(val context: Context) {
             "vivo", "iqoo", "huawei", "honor",
         )
         val PERMISSION_KEYS = listOf("notifications", "exactAlarm", "battery", "autoStart")
+
+        /** Phones with a maker's auto-start or background-launch setting. */
+        private val AUTO_START_BRANDS = STRICT_BRANDS + listOf("samsung", "asus", "meizu", "letv", "leeco", "nokia", "hmd")
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -105,8 +126,22 @@ class AppState(val context: Context) {
     private var freeReadDay by mutableStateOf("")
     private var freeReadSeconds by mutableStateOf(0L)
 
+    /** Flutter-era "confirmed" flag: set even when no screen opened, so not trusted. */
     var autoStartConfirmed by mutableStateOf(false)
         private set
+
+    /** A maker's settings screen really opened (or the user launched it). */
+    var autoStartScreenOpened by mutableStateOf(false)
+        private set
+    var autoStartConfirmedAt by mutableStateOf(0L)
+        private set
+    var autoStartSelfReportedAt by mutableStateOf(0L)
+        private set
+
+    /** Rings Android never delivered, not yet dismissed on Home. */
+    var missedRings by mutableStateOf<List<MissedRing>>(emptyList())
+        private set
+    private var missedSeenUntil = 0L
     var keepAlarmsReadyChoice by mutableStateOf<Boolean?>(null)
         private set
 
@@ -129,6 +164,7 @@ class AppState(val context: Context) {
         speech.whenReady { loadVoices() }
         applyFreeAlarmLimit()
         resyncAlarms()
+        refreshMissed()
         logEvent(
             "App started (Kotlin ${BuildConfig.VERSION_NAME}). ${alarms.count { it.enabled }} alarm(s) on, Premium: $isPremium",
         )
@@ -143,6 +179,10 @@ class AppState(val context: Context) {
         .put("freeReadDay", freeReadDay)
         .put("freeReadSeconds", freeReadSeconds)
         .put("autoStartConfirmed", autoStartConfirmed)
+        .put("autoStartScreenOpened", autoStartScreenOpened)
+        .put("autoStartConfirmedAt", autoStartConfirmedAt)
+        .put("autoStartSelfReportedAt", autoStartSelfReportedAt)
+        .put("missedSeenUntil", missedSeenUntil)
         .put("keepAlarmsReady", keepAlarmsReadyChoice ?: JSONObject.NULL)
         .put("voice", voice?.toJson() ?: JSONObject.NULL)
         .put("speed", speed.toDouble())
@@ -157,6 +197,10 @@ class AppState(val context: Context) {
         freeReadDay = o.optString("freeReadDay")
         freeReadSeconds = o.optLong("freeReadSeconds")
         autoStartConfirmed = o.optBoolean("autoStartConfirmed")
+        autoStartScreenOpened = o.optBoolean("autoStartScreenOpened")
+        autoStartConfirmedAt = o.optLong("autoStartConfirmedAt")
+        autoStartSelfReportedAt = o.optLong("autoStartSelfReportedAt")
+        missedSeenUntil = o.optLong("missedSeenUntil")
         keepAlarmsReadyChoice = if (o.isNull("keepAlarmsReady") || !o.has("keepAlarmsReady")) null else o.optBoolean("keepAlarmsReady")
         voice = VoiceOption.fromJson(o.opt("voice"))
         speed = o.optDouble("speed", 1.0).toFloat()
@@ -282,7 +326,7 @@ class AppState(val context: Context) {
 
     fun refreshPermissions() {
         permissions.putAll(Permissions.status(context))
-        permissions["autoStart"] = autoStartConfirmed
+        permissions["autoStart"] = autoStartState != AutoStartState.NEEDED
         val missing = permissions.filterValues { !it }.keys.sorted()
         if (missing.joinToString() != lastMissing) {
             lastMissing = missing.joinToString()
@@ -291,13 +335,78 @@ class AppState(val context: Context) {
     }
 
     fun requestPermission(key: String) {
-        if (key == "autoStart") {
-            autoStartConfirmed = true
-            changed()
-        } else {
-            activity?.let { Permissions.request(it, key) }
-        }
+        if (key == "autoStart") return // See confirmAutoStart.
+        activity?.let { Permissions.request(it, key) }
         refreshPermissions()
+    }
+
+    /** Whether this phone's maker has an auto-start setting to turn on. */
+    val needsAutoStart: Boolean
+        get() {
+            val b = "${Build.BRAND} ${Build.MANUFACTURER}".lowercase()
+            return AUTO_START_BRANDS.any { b.contains(it) }
+        }
+
+    val autoStartState: AutoStartState
+        get() {
+            if (!needsAutoStart) return AutoStartState.NOT_NEEDED
+            // A ring missed since the user's confirmation: it isn't working.
+            val lastMiss = alarmScheduler.missed().maxOfOrNull { it.due } ?: 0L
+            return when {
+                autoStartConfirmedAt > 0 && lastMiss < autoStartConfirmedAt -> AutoStartState.CONFIRMED
+                autoStartSelfReportedAt > 0 && lastMiss < autoStartSelfReportedAt -> AutoStartState.SELF_REPORTED
+                else -> AutoStartState.NEEDED
+            }
+        }
+
+    /** The maker's settings screen really showed ([AutoStart.open]). */
+    fun autoStartOpened() {
+        if (autoStartScreenOpened) return
+        autoStartScreenOpened = true
+        changed()
+    }
+
+    /**
+     * The user says auto-start is on. Recorded as confirmed only if the
+     * settings screen really opened; otherwise as the user's own report
+     * (ReadAlarm couldn't open the screen to check). A missed ring later
+     * undoes either.
+     */
+    fun confirmAutoStart() {
+        val now = System.currentTimeMillis()
+        if (autoStartScreenOpened) {
+            autoStartConfirmedAt = now
+            logEvent("Auto-start: confirmed by the user after the settings screen opened")
+        } else {
+            autoStartSelfReportedAt = now
+            logEvent("Auto-start: user says it's on (ReadAlarm couldn't open the setting to check)")
+        }
+        changed()
+        refreshPermissions()
+    }
+
+    // ---- Missed rings -------------------------------------------------------
+
+    /** Reads the alarm engine's missed rings (both processes record them). */
+    fun refreshMissed() {
+        val all = alarmScheduler.missed()
+        val fresh = all.filter { it.due > missedSeenUntil }.mapNotNull { m ->
+            val p = AlarmPayload.decode(m.payload) ?: return@mapNotNull null
+            MissedRing(
+                p.alarmId,
+                findBook(p.bookId)?.title ?: p.body.substringBefore(" · "),
+                java.time.Instant.ofEpochMilli(m.due).atZone(java.time.ZoneId.systemDefault()).toLocalDateTime(),
+            )
+        }
+        missedRings = fresh
+        refreshPermissions()
+    }
+
+    /** The user read the warning on Home. */
+    fun dismissMissed() {
+        missedSeenUntil = alarmScheduler.missed().maxOfOrNull { it.due } ?: System.currentTimeMillis()
+        missedRings = emptyList()
+        changed()
     }
 
     // ---- Books -------------------------------------------------------------
@@ -438,12 +547,6 @@ class AppState(val context: Context) {
             }
         }
         for (alarm in alarms.filter { it.enabled }) {
-            val held = alarmScheduler.heldByAndroid(alarm)
-            val missing = held.filterValues { !it }.keys
-            logEvent(
-                "Alarm ${alarm.id} before resetting: Android held ${held.size - missing.size} of ${held.size} rings" +
-                    if (missing.isEmpty()) "" else " (missing ${missing.joinToString()})",
-            )
             schedule(alarm)
             logEvent("Alarm ${alarm.id} set: ${formatTime(alarm.time)} ${alarm.scheduleLabel}, next ${alarm.nextOccurrence(now)}")
         }
@@ -452,14 +555,27 @@ class AppState(val context: Context) {
     }
 
     fun resyncOnResume() {
+        refreshMissed()
         val last = lastResync
         if (last != null && Duration.between(last, LocalDateTime.now()) < RESYNC_COOLDOWN) return
         resyncAlarms()
     }
 
     /** Handles a ringing alarm the user opened or acted on. */
+    /** The last alarm opened and when, to drop the same ring opened twice. */
+    private var lastOpened: Pair<String, Long>? = null
+
     fun openAlarm(launch: AlarmLaunch) {
         val p = launch.payload
+        // The ringing service, its full-screen alert and a tap on the
+        // notification can each open the same ring: handle it once.
+        val now = System.currentTimeMillis()
+        val last = lastOpened
+        if (launch.action == "open" && last != null && last.first == p.alarmId && now - last.second < 2 * 60_000L) {
+            logEvent("Alarm ${p.alarmId} opened again: already showing")
+            return
+        }
+        lastOpened = p.alarmId to now
         logEvent("Alarm ${p.alarmId} opened (${launch.action})")
         // Its push from the server, if still to come, mustn't ring it again.
         alarmScheduler.markHandled(p.alarmId)

@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import com.readalarm.readalarm.model.AlarmPayload
+import com.readalarm.readalarm.services.Ads
 import com.readalarm.readalarm.ui.ReadAlarmApp
 
 class MainActivity : ComponentActivity() {
@@ -71,12 +72,20 @@ class MainActivity : ComponentActivity() {
         App.state.resyncOnResume()
     }
 
+    override fun onStart() {
+        super.onStart()
+        Ads.resume()
+    }
+
     override fun onStop() {
         autoStart.stops++
+        Ads.pause()
         super.onStop()
     }
 
     override fun onDestroy() {
+        // The banner holds this screen.
+        Ads.release()
         if (App.state.activity === this) App.state.activity = null
         super.onDestroy()
     }

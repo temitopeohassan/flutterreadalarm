@@ -3,6 +3,7 @@ package com.readalarm.readalarm.services
 import android.app.Activity
 import android.content.Context
 import android.util.Log
+import android.view.ViewGroup
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -15,7 +16,6 @@ import com.google.android.gms.ads.AdListener
 import com.google.android.gms.ads.AdRequest
 import com.google.android.gms.ads.AdSize
 import com.google.android.gms.ads.AdView
-import com.google.android.gms.ads.FullScreenContentCallback
 import com.google.android.gms.ads.LoadAdError
 import com.google.android.gms.ads.MobileAds
 import com.google.android.gms.ads.interstitial.InterstitialAd
@@ -27,10 +27,16 @@ import com.readalarm.readalarm.BuildConfig
 import java.time.LocalDate
 
 /**
- * Ads for free users: a banner on the main screens and an interstitial
- * now and then after a session, never on the alarm screens. Google's
- * consent form (UMP) is shown first where the law requires it. Ad units
- * are Google's test units unless the build passes real ones.
+ * Ads for free users: one banner under the tabs and, now and then, an
+ * interstitial after a reading session. Never on the alarm, player or
+ * paywall screens. Google's consent form (UMP) is shown first where the
+ * law requires it. Ad units are Google's test units unless the build
+ * passes real ones.
+ *
+ * Kept light for low-memory phones: one banner for the whole app, created
+ * once and reused across tabs (AdMob refreshes it on its own schedule),
+ * paused while ReadAlarm is in the background and released when Android
+ * asks for memory; the interstitial loads only when a session ends.
  */
 object Ads {
     private const val MIN_GAP_MS = 10 * 60_000L
@@ -39,7 +45,9 @@ object Ads {
     var ready by mutableStateOf(false)
         private set
     private var starting = false
+    private var banner: AdView? = null
     private var interstitial: InterstitialAd? = null
+    private var loadingInterstitial = false
     private var lastShown = 0L
     private var shownToday = 0
     private var day = LocalDate.now()
@@ -69,47 +77,82 @@ object Ads {
     private fun begin(activity: Activity, consent: ConsentInformation) {
         if (!consent.canRequestAds() || ready) return
         try {
-            MobileAds.initialize(activity.applicationContext) {
-                ready = true
-                loadInterstitial(activity.applicationContext)
-            }
+            MobileAds.initialize(activity.applicationContext) { ready = true }
         } catch (e: Exception) {
             Log.w("ReadAlarm", "Starting ads failed", e)
         }
     }
 
-    private fun loadInterstitial(context: Context) {
+    /** The app's one banner, created on first use and reused after. */
+    internal fun bannerView(context: Context, widthDp: Int): AdView {
+        banner?.let { view ->
+            (view.parent as? ViewGroup)?.removeView(view)
+            view.resume()
+            return view
+        }
+        return AdView(context).apply {
+            setAdSize(AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(context, widthDp))
+            adUnitId = BuildConfig.ADMOB_BANNER
+            adListener = object : AdListener() {
+                override fun onAdFailedToLoad(error: LoadAdError) {
+                    Log.w("ReadAlarm", "Banner failed to load: ${error.message}")
+                }
+            }
+            loadAd(AdRequest.Builder().build())
+            banner = this
+        }
+    }
+
+    /** ReadAlarm went to the background: no ad refreshes meanwhile. */
+    fun pause() = banner?.pause()
+
+    fun resume() = banner?.resume()
+
+    /** Frees the ads' memory (Android is short of it, or the screen closed). */
+    fun release() {
+        banner?.let { view ->
+            (view.parent as? ViewGroup)?.removeView(view)
+            view.destroy()
+        }
+        banner = null
+        interstitial = null
+    }
+
+    /** Loads an interstitial for the end of this session, if one may show. */
+    fun prepareInterstitial(context: Context, isPremium: Boolean) {
+        if (isPremium || !ready || interstitial != null || loadingInterstitial || !capsAllow()) return
+        loadingInterstitial = true
         InterstitialAd.load(
-            context, BuildConfig.ADMOB_INTERSTITIAL, AdRequest.Builder().build(),
+            context.applicationContext, BuildConfig.ADMOB_INTERSTITIAL, AdRequest.Builder().build(),
             object : InterstitialAdLoadCallback() {
                 override fun onAdLoaded(ad: InterstitialAd) {
+                    loadingInterstitial = false
                     interstitial = ad
                 }
 
                 override fun onAdFailedToLoad(error: LoadAdError) {
+                    loadingInterstitial = false
                     Log.w("ReadAlarm", "Interstitial failed to load: ${error.message}")
                 }
             },
         )
     }
 
-    /** Shows an interstitial if one is loaded and the caps allow. */
-    fun maybeShowInterstitial(activity: Activity, isPremium: Boolean): Boolean {
-        val ad = interstitial
-        val now = System.currentTimeMillis()
+    private fun capsAllow(): Boolean {
         if (LocalDate.now() != day) {
             day = LocalDate.now()
             shownToday = 0
         }
-        if (isPremium || ad == null || shownToday >= DAILY_CAP || now - lastShown < MIN_GAP_MS) return false
+        return shownToday < DAILY_CAP && System.currentTimeMillis() - lastShown >= MIN_GAP_MS
+    }
+
+    /** Shows the interstitial if one loaded and the caps allow. */
+    fun maybeShowInterstitial(activity: Activity, isPremium: Boolean): Boolean {
+        val ad = interstitial
+        if (isPremium || ad == null || !capsAllow()) return false
         interstitial = null
-        ad.fullScreenContentCallback = object : FullScreenContentCallback() {
-            override fun onAdDismissedFullScreenContent() = loadInterstitial(activity.applicationContext)
-            override fun onAdFailedToShowFullScreenContent(e: com.google.android.gms.ads.AdError) =
-                loadInterstitial(activity.applicationContext)
-        }
         ad.show(activity)
-        lastShown = now
+        lastShown = System.currentTimeMillis()
         shownToday++
         return true
     }
@@ -125,25 +168,18 @@ object Ads {
         UserMessagingPlatform.showPrivacyOptionsForm(activity) { e -> if (e != null) Log.w("ReadAlarm", e.message) }
 }
 
-/** An anchored adaptive banner, full width; takes no space until loaded. */
+/** The app's banner, full width; takes no space until loaded. */
 @Composable
 fun AdBanner(modifier: Modifier = Modifier) {
     if (!Ads.ready) return
     val width = LocalConfiguration.current.screenWidthDp
     AndroidView(
         modifier = modifier.fillMaxWidth(),
-        factory = { context ->
-            AdView(context).apply {
-                setAdSize(AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(context, width))
-                adUnitId = BuildConfig.ADMOB_BANNER
-                adListener = object : AdListener() {
-                    override fun onAdFailedToLoad(error: LoadAdError) {
-                        Log.w("ReadAlarm", "Banner failed to load: ${error.message}")
-                    }
-                }
-                loadAd(AdRequest.Builder().build())
-            }
+        factory = { context -> Ads.bannerView(context, width) },
+        // Kept for the next time the tabs show, just paused.
+        onRelease = { view ->
+            (view.parent as? ViewGroup)?.removeView(view)
+            view.pause()
         },
-        onRelease = { it.destroy() },
     )
 }

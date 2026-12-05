@@ -118,8 +118,13 @@ fun ReadAlarmApp(state: AppState, activity: MainActivity) {
             state.silenceAlarm(alarm)
             nav.read(state.findBook(alarm.book.id) ?: alarm.book, alarm.durationMin)
         } else {
-            nav.stack.removeAll { it is Route.Reminder }
-            nav.push(Route.Reminder(alarm, autoStart = true))
+            // Already showing this alarm, or already reading for it: leave it.
+            val showing = nav.stack.any { it is Route.Reminder && it.alarm.id == alarm.id }
+            val reading = state.reader.active && state.reader.bookId == alarm.book.id
+            if (!showing && !reading) {
+                nav.stack.removeAll { it is Route.Reminder }
+                nav.push(Route.Reminder(alarm, autoStart = true))
+            }
         }
     }
     // A purchase message.

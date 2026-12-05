@@ -15,11 +15,20 @@ class App : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // The ":alarms" process (receiver, ringing, standby) stays small:
+        // none of the app's state, speech, billing or ads.
+        if (!Proc.isMain(this)) return
         EventLog.open(filesDir)
         state = AppState(this)
         state.load()
         AlarmWatchdog.schedule(this)
         startPush()
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        // In the background and memory is short: let the ads go first.
+        if (Proc.isMain(this) && level >= TRIM_MEMORY_BACKGROUND) com.readalarm.readalarm.services.Ads.release()
     }
 
     /** Push backup from readalarm.net: only in builds with the Firebase settings. */

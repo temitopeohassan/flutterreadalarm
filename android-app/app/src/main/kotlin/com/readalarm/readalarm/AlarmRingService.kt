@@ -33,11 +33,6 @@ class AlarmRingService : Service() {
         private const val CHANNEL = "alarm_ringing"
         private const val RING_FOR_MS = 10 * 60_000L
 
-        /** The alarm ringing now, if any. */
-        @Volatile
-        var ringingId: Int? = null
-            private set
-
         fun start(context: Context, id: Int) {
             val intent = Intent(context, AlarmRingService::class.java).putExtra(AlarmEngine.EXTRA_ID, id)
             try {
@@ -79,7 +74,7 @@ class AlarmRingService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        ringingId = id
+        AlarmEngine.setRinging(this, id)
         wakeLock?.release()
         wakeLock = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "readalarm:ringing")
@@ -196,7 +191,7 @@ class AlarmRingService : Service() {
         player = null
         getSystemService(Vibrator::class.java)?.cancel()
         wakeLock?.takeIf { it.isHeld }?.release()
-        ringingId = null
+        AlarmEngine.setRinging(this, null)
         super.onDestroy()
     }
 }

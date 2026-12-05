@@ -7,7 +7,6 @@ import com.readalarm.readalarm.model.ONCE_SLOT
 import com.readalarm.readalarm.model.ReadingAlarm
 import com.readalarm.readalarm.model.SNOOZE_SLOT
 import com.readalarm.readalarm.model.alarmEntryId
-import com.readalarm.readalarm.model.alarmEntryIds
 import org.json.JSONObject
 import java.io.File
 import java.time.LocalDateTime
@@ -69,9 +68,8 @@ class AlarmScheduler(private val context: Context) {
     fun pendingAlarmIds(): Set<String> =
         AlarmEngine.stored(context).mapNotNull { AlarmPayload.decode(it.payload)?.alarmId }.toSet()
 
-    /** Whether Android holds each of [alarm]'s rings, by day label. */
-    fun heldByAndroid(alarm: ReadingAlarm): Map<String, Boolean> =
-        alarmEntryIds(alarm).filterKeys { it != "Snooze" }.mapValues { AlarmEngine.isRegistered(context, it.value) }
+    /** Rings Android never delivered, oldest first. */
+    fun missed(): List<AlarmEngine.Miss> = AlarmEngine.missed(context)
 
     fun setStandby(on: Boolean) = AlarmKeeper.setEnabled(context, on)
 

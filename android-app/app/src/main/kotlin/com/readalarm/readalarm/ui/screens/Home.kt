@@ -20,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -82,6 +83,7 @@ fun HomeScreen() {
                 ) { Icon(Icons.Rounded.Add, "Add alarm", tint = Color.White) }
             },
         )
+        if (state.missedRings.isNotEmpty()) MissedWarning()
         if (state.alarms.isEmpty()) {
             Column(
                 Modifier.weight(1f).fillMaxWidth().padding(32.dp),
@@ -121,7 +123,6 @@ fun HomeScreen() {
                 }
             }
         }
-        AdBannerSlot()
     }
     deleting?.let { alarm ->
         AlertDialog(
@@ -168,6 +169,47 @@ private fun AlarmCard(alarm: ReadingAlarm, onClick: () -> Unit, onLongClick: () 
             }
             IconButton(onClick = onLongClick) { Icon(Icons.Rounded.Delete, "Delete alarm", tint = AppColors.textMuted) }
             AppSwitch(alarm.enabled, onToggle)
+        }
+    }
+}
+
+/** Alarms that didn't ring: said plainly, with what to do about it. */
+@Composable
+private fun MissedWarning() {
+    val state = LocalState.current
+    val nav = LocalNav.current
+    val misses = state.missedRings
+    val last = misses.last()
+    val day = java.time.format.DateTimeFormatter.ofPattern("EEE d MMM", java.util.Locale.getDefault())
+    Column(
+        Modifier.fillMaxWidth().padding(16.dp, 12.dp, 16.dp, 0.dp)
+            .background(AppColors.peach, RoundedCornerShape(14.dp))
+            .border(1.dp, AppColors.orange, RoundedCornerShape(14.dp)).padding(14.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.Warning, null, tint = AppColors.orangeDark)
+            Gap(10.dp)
+            Text(
+                if (misses.size == 1) {
+                    "Your ${formatTime(last.due.toLocalTime())} alarm didn't ring on ${last.due.format(day)}"
+                } else {
+                    "${misses.size} alarms didn't ring, the last on ${last.due.format(day)} at ${formatTime(last.due.toLocalTime())}"
+                },
+                fontSize = 15.sp, fontWeight = FontWeight.Bold, color = AppColors.textPrimary,
+            )
+        }
+        VGap(6.dp)
+        BodyText(
+            "Your phone closed ReadAlarm in the background, and Android didn't deliver the alarm to it." +
+                if (state.needsAutoStart) " Allowing ReadAlarm to auto-start stops this." else
+                    " Allowing background activity for ReadAlarm stops this.",
+            size = 14,
+        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = { state.dismissMissed() }) { Text("Dismiss", color = AppColors.textSecondary) }
+            TextButton(onClick = { nav.push(Route.AutoStart) }) {
+                Text("Show me how", color = AppColors.orangeDark, fontWeight = FontWeight.SemiBold)
+            }
         }
     }
 }

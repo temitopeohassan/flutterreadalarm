@@ -354,6 +354,8 @@ fun SessionCompleteScreen(session: CompletedSession) {
     val activity = LocalActivity.current
     val book = state.findBook(session.bookId)
     val next = state.nextAlarm
+    // Loaded now, for "Done": nothing is held in memory before a session ends.
+    LaunchedEffect(Unit) { Ads.prepareInterstitial(activity, state.isPremium) }
     fun done() {
         Ads.maybeShowInterstitial(activity, state.isPremium)
         nav.stack.removeAll { it !is com.readalarm.readalarm.ui.Route.Paywall }
@@ -394,6 +396,21 @@ fun SessionCompleteScreen(session: CompletedSession) {
                 Icon(Icons.Rounded.LocalFireDepartment, null, tint = AppColors.orange)
                 Gap(12.dp)
                 Text("${state.streakDays}-day streak. Your place is saved.", fontSize = 14.sp, color = AppColors.textPrimary)
+            }
+        }
+        // The session used today's free minutes: say so, without a paywall.
+        if (!state.isPremium && state.dailyLimitReached && session.reason != "limit") {
+            VGap(12.dp)
+            AppCard(color = AppColors.peach, onClick = { nav.paywall() }) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.HourglassBottom, null, tint = AppColors.orange)
+                    Gap(12.dp)
+                    Text(
+                        "That was today's ${com.readalarm.readalarm.AppState.FREE_DAILY_READING.toMinutes()} free minutes. " +
+                            "Free reading is back at midnight, or go Premium for unlimited reading.",
+                        Modifier.weight(1f), fontSize = 14.sp, color = AppColors.textPrimary, lineHeight = 19.sp,
+                    )
+                }
             }
         }
         Spacer(Modifier.weight(1f))

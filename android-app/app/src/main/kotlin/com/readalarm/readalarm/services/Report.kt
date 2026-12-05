@@ -6,7 +6,6 @@ import com.readalarm.readalarm.AppState
 import com.readalarm.readalarm.AutoStart
 import com.readalarm.readalarm.Diagnostics
 import com.readalarm.readalarm.data.EventLog
-import com.readalarm.readalarm.model.alarmEntryIds
 import com.readalarm.readalarm.model.formatTime
 import java.time.Duration
 import java.time.LocalDateTime
@@ -34,19 +33,20 @@ object Report {
                 "\"${alarm.book.title}\", ${if (alarm.enabled) "ON" else "off"}"
             if (alarm.enabled) alarmLines += "  Next ring: ${alarm.nextOccurrence(now)}"
             alarmLines += "  Stored in the alarm engine: ${if (alarm.id in pending) "yes" else "no"}"
-            val missing = mutableListOf<String>()
-            for ((label, id) in alarmEntryIds(alarm)) {
-                val held = AlarmEngine.isRegistered(context, id)
-                alarmLines += "  $label ring held by Android: ${if (held) "yes" else "no"}"
-                if (alarm.enabled && label != "Snooze" && !held) missing += label
-            }
-            if (missing.isNotEmpty()) {
-                findings += "Alarm ${alarm.id} (${formatTime(alarm.time)}) is ON in ReadAlarm, but Android no longer holds its " +
-                    "ring for ${missing.joinToString()}. The phone removed it, which happens when it force-stops ReadAlarm. " +
-                    "Opening ReadAlarm puts it back; locking ReadAlarm in recent apps and allowing auto-start stop it happening."
-            }
         }
         if (alarms.none { it.enabled }) findings += "No alarm is switched on."
+
+        // Rings Android never delivered, as the alarm engine recorded them.
+        val fmt = java.time.format.DateTimeFormatter.ofPattern("EEE d MMM HH:mm", java.util.Locale.US)
+        val misses = AlarmEngine.missed(context).map { m ->
+            val p = com.readalarm.readalarm.model.AlarmPayload.decode(m.payload)
+            val at = java.time.Instant.ofEpochMilli(m.due).atZone(java.time.ZoneId.systemDefault()).toLocalDateTime()
+            "${at.format(fmt)} (${p?.alarmId ?: m.id})"
+        }
+        if (misses.isNotEmpty()) {
+            findings += "MISSED: ${misses.size} ring(s) never sounded, because Android didn't deliver the alarm to ReadAlarm " +
+                "(the phone had closed it): ${misses.takeLast(10).joinToString("; ")}"
+        }
 
         fun says(label: String, value: String) = phone.contains("$label: $value")
         if (says("Exact alarms allowed", "false")) {
@@ -70,14 +70,17 @@ object Report {
         val forceStops = Regex("USER_REQUESTED|OTHER \\(often").findAll(phone).count()
         if (forceStops > 0) {
             findings += "The phone recorded $forceStops time(s) ReadAlarm was force-stopped or closed by the system " +
-                "(see \"Why ReadAlarm was last closed\"). Each force stop removes its alarms until it's opened again."
+                "(see \"Why ReadAlarm was last closed\"). While it's closed this way, the phone may not deliver its alarms."
         }
-        if (!state.autoStartConfirmed) findings += "Auto-start hasn't been confirmed in ReadAlarm."
+        when (state.autoStartState) {
+            com.readalarm.readalarm.AutoStartState.NEEDED -> findings +=
+                "Auto-start isn't confirmed on this phone" +
+                    (if (state.autoStartScreenOpened) "." else ": ReadAlarm couldn't open the setting (see AUTO-START below).")
+            com.readalarm.readalarm.AutoStartState.SELF_REPORTED -> findings +=
+                "Auto-start: the user says it's on, but ReadAlarm couldn't open the setting to check."
+            else -> {}
+        }
         val log = EventLog.lines()
-        val missed = unopenedRings(state, log, now)
-        if (missed.isNotEmpty()) {
-            findings += "No record of these alarms being opened (they may not have rung, or nobody tapped them): ${missed.joinToString("; ")}"
-        }
         val logcat = Diagnostics.logcat(300)
 
         return buildString {
@@ -90,9 +93,6 @@ object Report {
             appendLine("ALARMS")
             appendLine(if (alarmLines.isEmpty()) "None." else alarmLines.joinToString("\n"))
             appendLine()
-            appendLine("ALARM ENGINE")
-            appendLine(AlarmEngine.describe(context))
-            appendLine()
             appendLine("PUSH FROM READALARM.NET")
             appendLine(state.backend.describe())
             appendLine()
@@ -100,15 +100,15 @@ object Report {
             appendLine()
             appendLine("READALARM'S SETTINGS")
             appendLine("Permissions: ${state.permissions.toMap()}")
-            appendLine("Auto-start confirmed: ${state.autoStartConfirmed}")
+            appendLine(
+                "Auto-start: ${state.autoStartState} (settings screen opened: ${state.autoStartScreenOpened}; " +
+                    "earlier versions' unchecked flag: ${state.autoStartConfirmed})",
+            )
             appendLine("Keep alarms ready: ${state.keepAlarmsReady}")
             appendLine("Premium: ${state.isPremium}")
             appendLine("Free reading left today: ${state.freeReadingLeft}")
             appendLine("Books: ${state.books.joinToString { "\"${it.title}\" ${"%.1f".format(it.progress * 100)}%" }}")
             appendLine("Last sessions: ${state.sessions.take(10).joinToString("; ") { "${it.startedAt} ${it.minutes} min ${it.endReason}" }}")
-            appendLine()
-            appendLine("ALARM ENGINE LOG")
-            appendLine(AlarmEngine.logText(context))
             appendLine()
             appendLine("ACTIVITY LOG (${log.size} lines, oldest first)")
             appendLine(log.takeLast(1500).joinToString("\n"))
@@ -116,32 +116,5 @@ object Report {
             appendLine("SYSTEM LOG (ReadAlarm only, latest)")
             appendLine(logcat)
         }
-    }
-
-    /** Repeating alarms' ring times in the last 7 days, after logging began,
-     *  with no "opened" record within 30 minutes. */
-    private fun unopenedRings(state: AppState, log: List<String>, now: LocalDateTime): List<String> {
-        fun parse(line: String): LocalDateTime? =
-            if (line.length < 19) null else runCatching { LocalDateTime.parse(line.substring(0, 19).replace(' ', 'T')) }.getOrNull()
-        val first = log.firstNotNullOfOrNull(::parse) ?: return emptyList()
-        val opened = HashMap<String, MutableList<LocalDateTime>>()
-        val pattern = Regex("Alarm (\\S+) opened")
-        for (line in log) {
-            val m = pattern.find(line) ?: continue
-            val at = parse(line) ?: continue
-            opened.getOrPut(m.groupValues[1]) { mutableListOf() } += at
-        }
-        val weekAgo = now.minusDays(7)
-        val from = if (weekAgo.isAfter(first)) weekAgo else first
-        val out = mutableListOf<String>()
-        for (alarm in state.alarms.filter { it.enabled && it.repeatDays.isNotEmpty() }) {
-            var t = alarm.nextOccurrence(from)
-            while (t.isBefore(now.minusMinutes(30))) {
-                val hit = opened[alarm.id].orEmpty().any { !it.isBefore(t) && it.isBefore(t.plus(Duration.ofMinutes(30))) }
-                if (!hit) out += "${alarm.id} at $t"
-                t = alarm.nextOccurrence(t)
-            }
-        }
-        return out
     }
 }

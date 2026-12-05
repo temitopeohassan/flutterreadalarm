@@ -113,6 +113,8 @@ fun MainShell() {
                 else -> SettingsScreen()
             }
         }
+        // One banner for every tab, so switching tabs doesn't load new ads.
+        AdBannerSlot()
         if (BuildConfig.DIAGNOSTICS) DiagnosticsBar()
         MiniPlayer()
         Row(
@@ -258,8 +260,16 @@ fun SettingsScreen() {
                 Column {
                     for ((key, labels) in permissionLabels) {
                         val ok = state.permissions[key] == true
+                        // Auto-start can't be read from Android: say how sure we are.
+                        val subtitle = if (key != "autoStart") labels.second else when (state.autoStartState) {
+                            com.readalarm.readalarm.AutoStartState.NOT_NEEDED -> "Not needed on this phone"
+                            com.readalarm.readalarm.AutoStartState.CONFIRMED -> "Turned on in the phone's settings"
+                            com.readalarm.readalarm.AutoStartState.SELF_REPORTED -> "You turned it on (ReadAlarm can't check this on your phone)"
+                            com.readalarm.readalarm.AutoStartState.NEEDED ->
+                                if (state.missedRings.isNotEmpty()) "An alarm didn't ring: turn on auto-start" else labels.second
+                        }
                         SettingRow(
-                            if (ok) Icons.Rounded.CheckCircle else Icons.Rounded.Error, labels.first, labels.second,
+                            if (ok) Icons.Rounded.CheckCircle else Icons.Rounded.Error, labels.first, subtitle,
                             iconTint = if (ok) Color(0xFF3E8E5E) else AppColors.orange,
                             trailing = if (ok) null else ({
                                 TextButton(onClick = {
@@ -292,7 +302,6 @@ fun SettingsScreen() {
                 }
             }
         }
-        AdBannerSlot()
     }
     if (about) {
         AlertDialog(

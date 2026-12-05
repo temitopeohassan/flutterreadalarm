@@ -85,9 +85,10 @@ object AlarmEngine {
         }
     }
 
-    private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    // Shared with the ":alarms" process (EngineStore), not SharedPreferences.
+    private fun prefs(context: Context) = EngineStore.get(context, PREFS)
 
-    private fun rung(context: Context) = context.getSharedPreferences(RUNG, Context.MODE_PRIVATE)
+    private fun rung(context: Context) = EngineStore.get(context, RUNG)
 
     fun stored(context: Context): List<Entry> =
         prefs(context).all.values.mapNotNull { (it as? String)?.let(Entry::fromJson) }
@@ -167,7 +168,8 @@ object AlarmEngine {
 
     /** The alarms changed: keep the watchdog and the standby in step. */
     private fun changed(context: Context) {
-        AlarmWatchdog.schedule(context)
+        // WorkManager runs in the app's process only.
+        if (Proc.isMain(context)) AlarmWatchdog.schedule(context)
         AlarmKeeper.update(context)
     }
 
@@ -200,11 +202,14 @@ object AlarmEngine {
                 log(context, "Alarm ${e.id}: its ${java.util.Date(due)} ring didn't sound ($reason)")
                 ring(context, e.id, Source.WATCHDOG, due)
             }
+            checkMissed(context, e, now)
         }
         if (dropped > 0) rearmAll(context, "dropped by the phone")
     }
 
     private fun arm(context: Context, e: Entry) {
+        // Before its old ring time is replaced: did that ring sound?
+        checkMissed(context, e, System.currentTimeMillis())
         val trigger = nextTrigger(e)
         if (trigger == null) {
             cancel(context, e.id)
@@ -239,6 +244,8 @@ object AlarmEngine {
     fun cancel(context: Context, id: Int) {
         disarm(context, id)
         prefs(context).edit().remove("$id").apply()
+        // Not armed any more: its old ring time mustn't count as missed.
+        rung(context).edit().remove("armed_$id").apply()
         AlarmKeeper.update(context)
     }
 
@@ -251,6 +258,57 @@ object AlarmEngine {
 
     /** Whether Android holds the alarm clock for [id]. */
     fun isRegistered(context: Context, id: Int): Boolean = ringBroadcast(context, id, create = false) != null
+
+    // ---- Missed rings -------------------------------------------------
+
+    /** A ring that never sounded: Android didn't deliver it (usually the
+     *  phone had closed ReadAlarm). [due] in ms; [payload] the alarm's. */
+    data class Miss(val id: Int, val due: Long, val payload: String, val title: String, val body: String) {
+        fun toJson(): JSONObject = JSONObject().put("id", id).put("due", due).put("payload", payload)
+            .put("title", title).put("body", body)
+    }
+
+    private const val MISSED = "missed"
+    private const val MAX_MISSES = 60
+
+    /** How long after its time a ring that hasn't sounded counts as missed. */
+    private const val MISSED_AFTER_MS = 2 * 60_000L
+
+    /**
+     * Records [e]'s last armed ring as missed if its time has passed and it
+     * never sounded, not even late. Called before a ring time is replaced
+     * and by the watchdog, so every missed ring is found the next time any
+     * part of ReadAlarm runs.
+     */
+    private fun checkMissed(context: Context, e: Entry, now: Long) {
+        val store = rung(context)
+        val due = store.getLong("armed_${e.id}", 0L)
+        if (due <= 0L || due > now - MISSED_AFTER_MS) return
+        if (Math.abs(store.getLong("rang_${e.id}", 0L) - due) < SAME_RING_MS) return
+        var added = false
+        store.update { o ->
+            if (o.optLong("missed_${e.id}", 0L) == due) return@update
+            o.put("missed_${e.id}", due)
+            val list = o.optJSONArray(MISSED) ?: org.json.JSONArray()
+            list.put(Miss(e.id, due, e.payload, e.title, e.body).toJson())
+            while (list.length() > MAX_MISSES) list.remove(0)
+            o.put(MISSED, list)
+            added = true
+        }
+        if (added) {
+            log(context, "MISSED: alarm ${e.id} due ${java.util.Date(due)} never rang (Android didn't deliver it; " +
+                "the phone had probably closed ReadAlarm)")
+        }
+    }
+
+    /** Missed rings, oldest first. */
+    fun missed(context: Context): List<Miss> {
+        val raw = rung(context).all[MISSED] as? org.json.JSONArray ?: return emptyList()
+        return (0 until raw.length()).mapNotNull { i ->
+            val o = raw.optJSONObject(i) ?: return@mapNotNull null
+            Miss(o.optInt("id"), o.optLong("due"), o.optString("payload"), o.optString("title"), o.optString("body"))
+        }
+    }
 
     // ---- Ringing ------------------------------------------------------
 
@@ -322,7 +380,7 @@ object AlarmEngine {
             log(context, "Push for alarm $id: already dealt with")
             return
         }
-        if (AlarmRingService.ringingId == id) return
+        if (ringingId(context) == id) return
         if (entry(context, id) == null) {
             // Not stored on the phone (e.g. data cleared): ring from the push.
             prefs(context).edit().putString(
@@ -345,7 +403,7 @@ object AlarmEngine {
 
     /** Stops the ringing of [ids], keeping their future rings. */
     fun dismiss(context: Context, ids: List<Int>) {
-        val ringing = AlarmRingService.ringingId
+        val ringing = ringingId(context)
         if (ringing != null && ringing in ids) AlarmRingService.stop(context)
     }
 
@@ -360,25 +418,43 @@ object AlarmEngine {
         set(context, Entry(snoozeId, 0, 0, 0, System.currentTimeMillis() + SNOOZE_MS, payload, title, body))
     }
 
+    /** The alarm ringing now (set by [AlarmRingService], in its process). */
+    fun ringingId(context: Context): Int? {
+        val store = rung(context)
+        val id = store.getInt("ringing_id", -1)
+        val since = store.getLong("ringing_at", 0L)
+        // A ring lasts 10 minutes; a stale mark means its process died.
+        return if (id >= 0 && System.currentTimeMillis() - since < 11 * 60_000L) id else null
+    }
+
+    internal fun setRinging(context: Context, id: Int?) {
+        rung(context).edit().putInt("ringing_id", id ?: -1).putLong("ringing_at", System.currentTimeMillis()).apply()
+    }
+
     // ---- Log, for problem reports -------------------------------------
 
     private const val LOG = "readalarm_engine_log"
 
     fun log(context: Context, message: String) {
-        val p = context.getSharedPreferences(LOG, Context.MODE_PRIVATE)
         val stamp = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US).format(java.util.Date())
-        val lines = (p.getString("log", "") ?: "").split("\n").filter { it.isNotEmpty() }
-        p.edit().putString("log", (lines.takeLast(299) + "$stamp $message").joinToString("\n")).apply()
+        EngineStore.get(context, LOG).update { o ->
+            val lines = o.optString("log", "").split("\n").filter { it.isNotEmpty() }
+            o.put("log", (lines.takeLast(399) + "$stamp $message").joinToString("\n"))
+        }
     }
 
     fun logText(context: Context): String =
-        context.getSharedPreferences(LOG, Context.MODE_PRIVATE).getString("log", "") ?: ""
+        EngineStore.get(context, LOG).getString("log", "") ?: ""
 
-    /** Stored alarms with their next ring and whether Android holds them. */
+    /**
+     * The stored alarms with their next ring, and every ring that was
+     * missed. Whether Android "holds" an alarm isn't shown: Android can keep
+     * an alarm's record and still not deliver it to a closed app, so only
+     * rings that sounded (or didn't) are evidence.
+     */
     fun describe(context: Context): String {
         val fmt = java.text.SimpleDateFormat("EEE yyyy-MM-dd HH:mm", java.util.Locale.US)
         val list = stored(context)
-        if (list.isEmpty()) return "No alarms stored."
         val exact = Build.VERSION.SDK_INT < 31 ||
             context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
         val r = rung(context)
@@ -387,15 +463,20 @@ object AlarmEngine {
             if (it == 0) "never" else "$it times, last ${fmt.format(java.util.Date(r.getLong("dropped_at", 0L)))} " +
                 "(${r.getInt("dropped_last", 0)} alarm clocks)"
         }
+        val misses = missed(context)
         return "Exact alarms allowed: $exact\n" +
             "Keep alarms ready: ${if (AlarmKeeper.enabled(context)) "on" else "off"}" +
-            (if (AlarmKeeper.running) ", running" else ", not running") + "\n" +
+            (if (AlarmKeeper.isRunning(context)) ", running" else ", not running") + "\n" +
+            "Ringing now: ${ringingId(context) ?: "no"}\n" +
             "Watchdog last checked: $watchdog\n" +
-            "Phone dropped ReadAlarm's alarm clocks: $dropped\n" +
-            list.joinToString("\n") { e ->
-            val next = nextTrigger(e)?.let { fmt.format(java.util.Date(it)) } ?: "none"
-            val kind = if (e.weekday == 0) "once" else "weekly day ${e.weekday} ${e.hour}:${"%02d".format(e.minute)}"
-            "${e.id}: $kind, next $next, held by Android: ${isRegistered(context, e.id)}"
-        }
+            "Android removed ReadAlarm's alarm clocks (force stop): $dropped\n" +
+            "Missed rings (never delivered): ${if (misses.isEmpty()) "none" else misses.size.toString()}\n" +
+            misses.takeLast(20).joinToString("") { "  MISSED ${it.id} due ${fmt.format(java.util.Date(it.due))}\n" } +
+            (if (list.isEmpty()) "No alarms stored." else list.joinToString("\n") { e ->
+                val next = nextTrigger(e)?.let { fmt.format(java.util.Date(it)) } ?: "none"
+                val kind = if (e.weekday == 0) "once" else "weekly day ${e.weekday} ${e.hour}:${"%02d".format(e.minute)}"
+                val last = r.getLong("rang_${e.id}", 0L).let { if (it == 0L) "never" else fmt.format(java.util.Date(it)) }
+                "${e.id}: $kind, next $next, last rang $last"
+            })
     }
 }

@@ -44,7 +44,14 @@
         <!-- Reading alarms (AlarmEngine.kt): the alarm clock going off,
              Snooze, and putting alarms back after a reboot, an update, a
              clock change, or exact alarms being allowed again. -->
-        <receiver android:name=".AlarmReceiver" android:exported="false">
+        <!-- The alarm parts run in a small process of their own (":alarms"):
+             when the phone runs short of memory it closes the big app
+             process first, and the alarm part (with "Keep alarms ready")
+             stays alive to receive the alarm. -->
+        <receiver
+            android:name=".AlarmReceiver"
+            android:process=":alarms"
+            android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
@@ -57,11 +64,13 @@
         <!-- Rings an alarm: sound, vibration, full-screen alert. -->
         <service
             android:name=".AlarmRingService"
+            android:process=":alarms"
             android:foregroundServiceType="mediaPlayback"
             android:exported="false" />
         <!-- Keep alarms ready (AlarmKeeper.kt). -->
         <service
             android:name=".AlarmKeeperService"
+            android:process=":alarms"
             android:foregroundServiceType="systemExempted|specialUse"
             android:exported="false">
             <property

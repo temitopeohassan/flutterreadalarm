@@ -128,7 +128,6 @@ fun LibraryScreen() {
                 }
             }
         }
-        AdBannerSlot()
     }
 
     if (importing) ImportSheet { importing = false }

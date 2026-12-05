@@ -23,15 +23,23 @@ object AlarmKeeper {
     private const val CHANNEL = "alarm_standby"
     const val NOTIFICATION_ID = 7_000_001
 
+    /** In the service's own process only ([isRunning] asks Android). */
     @Volatile
-    var running = false
-        internal set
+    internal var running = false
 
-    fun enabled(context: Context): Boolean =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("enabled", false)
+    /** Whether the standby service runs (it's in the ":alarms" process). */
+    @Suppress("DEPRECATION")
+    fun isRunning(context: Context): Boolean = try {
+        context.getSystemService(android.app.ActivityManager::class.java)
+            .getRunningServices(50).any { it.service.className == AlarmKeeperService::class.java.name }
+    } catch (e: Exception) {
+        false
+    }
+
+    fun enabled(context: Context): Boolean = EngineStore.get(context, PREFS).getBoolean("enabled", false)
 
     fun setEnabled(context: Context, on: Boolean) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("enabled", on).apply()
+        EngineStore.get(context, PREFS).edit().putBoolean("enabled", on).apply()
         AlarmEngine.log(context, "Keep alarms ready: ${if (on) "on" else "off"}")
         update(context)
     }
@@ -41,7 +49,7 @@ object AlarmKeeper {
         val app = context.applicationContext
         val next = AlarmEngine.nextRing(app)
         if (!enabled(app) || next == null) {
-            if (running) app.stopService(Intent(app, AlarmKeeperService::class.java))
+            app.stopService(Intent(app, AlarmKeeperService::class.java))
             return
         }
         try {

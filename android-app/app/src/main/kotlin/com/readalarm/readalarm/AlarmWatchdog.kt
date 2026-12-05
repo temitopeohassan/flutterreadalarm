@@ -142,6 +142,10 @@ object ServerSync {
             conn.readTimeout = 30_000
             conn.doOutput = true
             conn.setRequestProperty("Content-Type", "application/json")
+            // A named app client, not Java's default "Dalvik/…", which bot
+            // checks on shared hosting often block.
+            conn.setRequestProperty("User-Agent", "ReadAlarm/${BuildConfig.VERSION_NAME} (Android ${android.os.Build.VERSION.RELEASE})")
+            conn.setRequestProperty("Accept", "application/json")
             identity.optString("api_key").takeIf { it.isNotEmpty() }?.let { conn.setRequestProperty("X-ReadAlarm-Key", it) }
             conn.outputStream.use { it.write(body) }
             val code = conn.responseCode

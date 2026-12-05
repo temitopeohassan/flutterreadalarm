@@ -120,7 +120,6 @@ fun StatsScreen() {
                 }
             }
         }
-        AdBannerSlot()
     }
 }
 

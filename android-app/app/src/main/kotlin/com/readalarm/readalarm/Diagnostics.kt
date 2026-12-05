@@ -99,9 +99,8 @@ object Diagnostics {
         }
 
         lines += ""
-        lines += "ALARM ENGINE (alarm clocks held by Android)"
+        lines += "ALARM ENGINE (alarms, missed rings)"
         lines += AlarmEngine.describe(context)
-        lines += "Ringing now: ${AlarmRingService.ringingId ?: "no"}"
         lines += ""
         lines += "ALARM ENGINE LOG (whether alarms rang, and how)"
         lines += AlarmEngine.logText(context).ifEmpty { "Nothing yet." }
@@ -143,14 +142,6 @@ object Diagnostics {
         16 -> "PACKAGE_UPDATED (app updated)"
         else -> "UNKNOWN ($code)"
     }
-
-    /**
-     * Whether Android still holds the alarm for notification [id]. The
-     * notification plugin keeps its own list, which survives the phone
-     * removing the app's alarms; this asks Android itself.
-     */
-    /** Whether Android holds the alarm clock for [id]. */
-    fun isRegistered(context: Context, id: Int): Boolean = AlarmEngine.isRegistered(context, id)
 
     /** The app's recent log lines (an app can read only its own). */
     fun logcat(lines: Int): String = try {

@@ -14,7 +14,6 @@ import com.readalarm.readalarm.model.BookInfo
 import com.readalarm.readalarm.model.BookText
 import com.readalarm.readalarm.model.ReadingSession
 import java.time.LocalDateTime
-import kotlin.math.ceil
 import kotlin.math.max
 
 /** A finished reading session, for the Session complete screen. */
@@ -135,9 +134,14 @@ class Reader(private val state: AppState) {
     private fun tickNow() {
         if (!active || ending) return
         countReading()
-        if (state.dailyLimitReached) return endOnTimer("limit")
         val limit = durationMin
         if (limit != null && elapsedMs >= limit * 60_000L) return endOnTimer("duration")
+        if (state.dailyLimitReached) {
+            // An alarm session whose time is (all but) up as the free minutes
+            // run out simply ends: it's complete, not cut short.
+            val left = remainingMs
+            return endOnTimer(if (left != null && left <= 5_000L) "duration" else "limit")
+        }
         val minute = elapsedMs / 60_000
         if (minute > beatMinute) {
             beatMinute = minute
@@ -274,7 +278,8 @@ class Reader(private val state: AppState) {
         ReadingService.hide(state.context)
 
         val readMs = banked
-        val minutes = max(1, ceil(readMs / 60_000.0).toInt())
+        // To the nearest minute: 901 s is 15 min, not 16.
+        val minutes = max(1, ((readMs + 30_000L) / 60_000L).toInt())
         logEvent("Reading ended ($reason) after ${readMs / 1000}s at sentence $index")
         val b = state.findBook(id)
         if (b != null && readMs > 0) {
