@@ -31,8 +31,8 @@ android {
         minSdk = 24
         targetSdk = 35
         // Above every Flutter build (whose per-ABI APKs used 1000-4000+).
-        versionCode = 10003
-        versionName = "1.0.3"
+        versionCode = 10004
+        versionName = "1.0.4"
 
         // The diagnostics APK (-Pdiagnostics=true): a "Generate Report" bar
         // on every screen.

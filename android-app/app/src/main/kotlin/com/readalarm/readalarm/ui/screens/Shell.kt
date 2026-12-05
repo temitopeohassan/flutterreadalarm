@@ -18,7 +18,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BugReport
@@ -385,9 +386,17 @@ fun DiagnosticsScreen() {
     }
     fun copy(message: String = "Report copied.") {
         val cm = context.getSystemService(ClipboardManager::class.java)
-        cm.setPrimaryClip(ClipData.newPlainText(Report.SUBJECT, report ?: ""))
-        nav.snack(message)
+        val full = report ?: ""
+        try {
+            cm.setPrimaryClip(ClipData.newPlainText(Report.SUBJECT, full))
+            nav.snack(message)
+        } catch (e: Exception) {
+            // Too big for the clipboard: the findings and alarms.
+            cm.setPrimaryClip(ClipData.newPlainText(Report.SUBJECT, Report.summary(full)))
+            nav.snack("The report is too big to copy whole: its summary is copied. Use Send or Share for all of it.")
+        }
     }
+    val lines = remember(report) { report?.lines().orEmpty() }
     Column(Modifier.fillMaxSize()) {
         NavyHeader("Diagnostics report", titleSize = 19, leading = { BackButton { nav.pop() } })
         val text = report
@@ -398,17 +407,17 @@ fun DiagnosticsScreen() {
                 Text("Generating report…", color = AppColors.textSecondary)
             }
         } else {
-            SelectionContainer(Modifier.weight(1f)) {
-                Text(
-                    text,
-                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState()).padding(16.dp),
-                    fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = AppColors.textPrimary,
-                )
+            // Line by line: as one block of text a long report is too big
+            // to lay out, and the screen (buttons included) disappeared.
+            LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(16.dp)) {
+                items(lines.size) { i ->
+                    Text(lines[i], fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = AppColors.textPrimary, lineHeight = 14.sp)
+                }
             }
         }
         Column(Modifier.navigationBarsPadding().padding(16.dp, 8.dp, 16.dp, 8.dp)) {
             PrimaryButton("Send report by email", icon = Icons.Outlined.Email, enabled = text != null) {
-                when (Diagnostics.email(activity, Report.EMAIL, Report.SUBJECT, text ?: "")) {
+                when (Report.email(activity, text ?: "")) {
                     "email" -> {}
                     "share" -> nav.snack("No email app found, so it's shared instead. Send it to ${Report.EMAIL}.")
                     else -> copy("No email app found. The report is copied: paste it into an email to ${Report.EMAIL}, or into WhatsApp.")
@@ -416,7 +425,7 @@ fun DiagnosticsScreen() {
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
                 TextButton(onClick = {
-                    if (!Diagnostics.share(activity, Report.SUBJECT, text ?: "")) copy("Sharing isn't available. The report is copied.")
+                    if (!Report.share(activity, text ?: "")) copy("Sharing isn't available. The report is copied.")
                 }, enabled = text != null) {
                     Icon(Icons.Outlined.Share, null, Modifier.size(18.dp), tint = AppColors.orange)
                     Gap(6.dp)

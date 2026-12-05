@@ -16,6 +16,70 @@ object Report {
     const val EMAIL = "temitope.hassan.2@gmail.com"
     const val SUBJECT = "ReadAlarm diagnostics report"
 
+    /** The findings and alarms: short enough to send as message text. */
+    fun summary(report: String): String {
+        val end = report.indexOf("\nPUSH FROM READALARM.NET")
+        val head = if (end > 0) report.substring(0, end) else report.take(3000)
+        return head.take(6000).trimEnd() + "\n\n(The full report is in the attached file.)"
+    }
+
+    /** Saves [report] as a file other apps may read, for attaching. */
+    private fun file(context: Context, report: String): android.net.Uri {
+        val dir = java.io.File(context.cacheDir, "reports").apply { mkdirs() }
+        dir.listFiles()?.forEach { it.delete() }
+        val stamp = LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd-HHmm"))
+        val f = java.io.File(dir, "ReadAlarm-report-$stamp.txt")
+        f.writeText(report)
+        return androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.reports", f)
+    }
+
+    private fun sendIntent(context: Context, report: String): android.content.Intent {
+        val uri = file(context, report)
+        return android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(android.content.Intent.EXTRA_SUBJECT, SUBJECT)
+            putExtra(android.content.Intent.EXTRA_TEXT, summary(report))
+            putExtra(android.content.Intent.EXTRA_STREAM, uri)
+            clipData = android.content.ClipData.newRawUri(SUBJECT, uri)
+            addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+    }
+
+    /**
+     * Opens an email app addressed to [EMAIL], with the summary as text and
+     * the full report attached (as text it's too big for Android to pass
+     * to another app). Without an email app, the share sheet. Returns
+     * "email", "share" or null.
+     */
+    fun email(context: Context, report: String): String? {
+        val send = try {
+            sendIntent(context, report).apply {
+                putExtra(android.content.Intent.EXTRA_EMAIL, arrayOf(EMAIL))
+                // Only email apps answer a mailto: link.
+                selector = android.content.Intent(android.content.Intent.ACTION_SENDTO, android.net.Uri.parse("mailto:"))
+            }
+        } catch (e: Exception) {
+            return null
+        }
+        if (send.resolveActivity(context.packageManager) != null) {
+            try {
+                context.startActivity(android.content.Intent.createChooser(send, "Send report by email"))
+                return "email"
+            } catch (e: Exception) {
+                // Fall through to sharing.
+            }
+        }
+        return if (share(context, report)) "share" else null
+    }
+
+    /** The share sheet (WhatsApp and so on), with the report as a file. */
+    fun share(context: Context, report: String): Boolean = try {
+        context.startActivity(android.content.Intent.createChooser(sendIntent(context, report), "Share report"))
+        true
+    } catch (e: Exception) {
+        false
+    }
+
     /** The full report as plain text. Slow (system log): run in the background. */
     fun build(context: Context, state: AppState, autoStart: AutoStart?): String {
         val now = LocalDateTime.now()
@@ -111,7 +175,7 @@ object Report {
             appendLine("Last sessions: ${state.sessions.take(10).joinToString("; ") { "${it.startedAt} ${it.minutes} min ${it.endReason}" }}")
             appendLine()
             appendLine("ACTIVITY LOG (${log.size} lines, oldest first)")
-            appendLine(log.takeLast(1500).joinToString("\n"))
+            appendLine(log.takeLast(1000).joinToString("\n"))
             appendLine()
             appendLine("SYSTEM LOG (ReadAlarm only, latest)")
             appendLine(logcat)

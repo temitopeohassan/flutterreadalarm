@@ -91,6 +91,18 @@
             android:foregroundServiceType="mediaPlayback"
             android:exported="false" />
 
+        <!-- Diagnostics reports, attached to the email or message as a file:
+             too big to send as message text. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.reports"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/report_paths" />
+        </provider>
+
         <!-- AdMob app id, from admobAppId in app/build.gradle.kts. -->
         <meta-data
             android:name="com.google.android.gms.ads.APPLICATION_ID"
