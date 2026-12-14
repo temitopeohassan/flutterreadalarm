@@ -94,6 +94,7 @@ class AppState(val context: Context) {
     val speech = Speech(context)
     val billing = Billing(context) { e -> main.post { onBilling(e) } }
     val reader = Reader(this)
+    val bookImport = com.readalarm.readalarm.services.BookImport(this)
 
     /** The screen in front, for permission requests and purchases. */
     var activity: Activity? = null
@@ -105,8 +106,8 @@ class AppState(val context: Context) {
     var storePrices by mutableStateOf<Map<String, String>>(emptyMap())
         private set
 
-    /** A message about a purchase for the UI to show. */
-    var billingNotice by mutableStateOf<String?>(null)
+    /** A short message for the UI to show (a purchase, a finished import). */
+    var notice by mutableStateOf<String?>(null)
 
     val isPremium: Boolean get() = purchased
 
@@ -298,11 +299,11 @@ class AppState(val context: Context) {
         logEvent("Purchase ${e.kind.name.lowercase()} ${e.productId.orEmpty()} ${e.message.orEmpty()}")
         when (e.kind) {
             BillingEventKind.PURCHASED -> {
-                if (!purchased) billingNotice = "Welcome to Premium!"
+                if (!purchased) notice = "Welcome to Premium!"
                 setPremium(true)
             }
-            BillingEventKind.PENDING -> billingNotice = "Payment pending. Premium starts as soon as Google Play confirms it."
-            BillingEventKind.FAILED -> billingNotice = "The purchase didn't go through. ${e.message ?: "Please try again."}"
+            BillingEventKind.PENDING -> notice = "Payment pending. Premium starts as soon as Google Play confirms it."
+            BillingEventKind.FAILED -> notice = "The purchase didn't go through. ${e.message ?: "Please try again."}"
             BillingEventKind.CANCELLED -> {}
         }
     }

@@ -19,6 +19,10 @@ class App : Application() {
         // none of the app's state, speech, billing or ads.
         if (!Proc.isMain(this)) return
         EventLog.open(filesDir)
+        // First: an alarm due in the last 15 minutes that never rang (the
+        // phone had closed ReadAlarm) rings now, before the app re-sets
+        // the alarms for their next time.
+        AlarmEngine.watchdog(this, "ReadAlarm started")
         state = AppState(this)
         state.load()
         AlarmWatchdog.schedule(this)

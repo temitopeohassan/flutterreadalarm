@@ -158,9 +158,25 @@ object AlarmEngine {
         ) {
             return
         }
+        // Its last ring time passed in the last 15 minutes without ringing
+        // (the phone had closed ReadAlarm): ring it now, late, before
+        // setting the next one. Otherwise re-setting it would skip it.
         prefs(context).edit().putString("${e.id}", json).apply()
+        if (catchUp(context, e.id)) return // ring() set its next time.
         arm(context, e)
         changed(context)
+    }
+
+    /** Rings [id] late if its armed ring passed recently and never sounded. */
+    private fun catchUp(context: Context, id: Int): Boolean {
+        val store = rung(context)
+        val due = store.getLong("armed_$id", 0L)
+        val now = System.currentTimeMillis()
+        if (due !in (now - CATCH_UP_MS)..now) return false
+        if (Math.abs(store.getLong("rang_$id", 0L) - due) < SAME_RING_MS) return false
+        if (entry(context, id) == null) return false
+        log(context, "Alarm $id: its ${java.util.Date(due)} ring didn't sound: ringing it now, ${(now - due) / 1000}s late")
+        return ring(context, id, Source.WATCHDOG, due) != null
     }
 
     /** The soonest ring of all stored alarms, or null if none is set. */
@@ -208,8 +224,9 @@ object AlarmEngine {
     }
 
     private fun arm(context: Context, e: Entry) {
-        // Before its old ring time is replaced: did that ring sound?
-        checkMissed(context, e, System.currentTimeMillis())
+        // Its old ring time is about to be replaced: if that time has passed
+        // and the ring never sounded, it's missed, however recently.
+        checkMissed(context, e, System.currentTimeMillis(), graceMs = 0L)
         val trigger = nextTrigger(e)
         if (trigger == null) {
             cancel(context, e.id)
@@ -280,10 +297,10 @@ object AlarmEngine {
      * and by the watchdog, so every missed ring is found the next time any
      * part of ReadAlarm runs.
      */
-    private fun checkMissed(context: Context, e: Entry, now: Long) {
+    private fun checkMissed(context: Context, e: Entry, now: Long, graceMs: Long = MISSED_AFTER_MS) {
         val store = rung(context)
         val due = store.getLong("armed_${e.id}", 0L)
-        if (due <= 0L || due > now - MISSED_AFTER_MS) return
+        if (due <= 0L || due > now - graceMs) return
         if (Math.abs(store.getLong("rang_${e.id}", 0L) - due) < SAME_RING_MS) return
         var added = false
         store.update { o ->

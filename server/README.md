@@ -89,7 +89,12 @@ handed back in the push.
    `firebase-service-account.json` in the same folder.
 5. **Cron** (hosting panel → Cron Jobs), every minute:
    ```
-   * * * * * php /home/USER/readalarm-server/cron/send_due.php >> /home/USER/readalarm-server/logs/cron.log 2>&1
+   * * * * * /usr/local/bin/php /home/USER/readalarm-server/cron/send_due.php >> /home/USER/readalarm-server/logs/cron.log 2>&1
+
+   Use the command-line PHP (`/usr/local/bin/php` on cPanel; or
+   `/opt/cpanel/ea-php81/root/usr/bin/php`), not plain `php`, which on some
+   hosts is the web build. No `sleep` in front: each run already checks
+   every 10 seconds. `health.php` shows `"cron_ok": true` once it runs.
    ```
 6. **Check**: https://readalarm.net/api/v1/health.php answers
    `{"ok":true,"service":"readalarm",...,"push":true}` (`push` is true once

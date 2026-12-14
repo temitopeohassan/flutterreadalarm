@@ -128,10 +128,10 @@ fun ReadAlarmApp(state: AppState, activity: MainActivity) {
         }
     }
     // A purchase message.
-    val notice = state.billingNotice
+    val notice = state.notice
     LaunchedEffect(notice) {
         if (notice != null) {
-            state.billingNotice = null
+            state.notice = null
             nav.snack(notice)
         }
     }

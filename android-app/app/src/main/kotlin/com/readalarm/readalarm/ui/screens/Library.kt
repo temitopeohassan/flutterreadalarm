@@ -59,8 +59,7 @@ import com.readalarm.readalarm.AppState
 import com.readalarm.readalarm.data.logEvent
 import com.readalarm.readalarm.model.BookInfo
 import com.readalarm.readalarm.model.relativeDay
-import com.readalarm.readalarm.services.BookExtractor
-import com.readalarm.readalarm.services.BookImportException
+import com.readalarm.readalarm.services.BookImport
 import com.readalarm.readalarm.ui.AppCard
 import com.readalarm.readalarm.ui.AppColors
 import com.readalarm.readalarm.ui.BodyText
@@ -238,70 +237,28 @@ fun OrangeOutlinedButton(label: String, icon: androidx.compose.ui.graphics.vecto
     }
 }
 
-private enum class Stage { PICK, EXTRACTING, DONE, FAILED }
-
-private const val MAX_BYTES = 100L * 1024 * 1024
-
-/** Import: pick a PDF or EPUB, extract its text in the background, add it. */
+/** Import: pick a PDF or EPUB; the app's [BookImport] extracts and adds it,
+ *  carrying on if this sheet closes. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ImportSheet(onClose: () -> Unit) {
     val state = LocalState.current
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var stage by remember { mutableStateOf(Stage.PICK) }
-    var progress by remember { mutableFloatStateOf(0f) }
-    var book by remember { mutableStateOf<BookInfo?>(null) }
-    var error by remember { mutableStateOf("") }
-
-    fun extract(uri: Uri) {
-        stage = Stage.EXTRACTING
-        progress = 0f
-        scope.launch {
-            try {
-                val (name, extracted, format) = withContext(Dispatchers.IO) {
-                    val resolver = context.contentResolver
-                    var name = "Book"
-                    var size = -1L
-                    resolver.query(uri, null, null, null, null)?.use { c ->
-                        if (c.moveToFirst()) {
-                            c.getColumnIndex(OpenableColumns.DISPLAY_NAME).takeIf { it >= 0 }?.let { name = c.getString(it) ?: name }
-                            c.getColumnIndex(OpenableColumns.SIZE).takeIf { it >= 0 && !c.isNull(it) }?.let { size = c.getLong(it) }
-                        }
-                    }
-                    if (size > MAX_BYTES) throw BookImportException("This file is over 100 MB. Choose a smaller one.")
-                    val bytes = resolver.openInputStream(uri)?.use { it.readBytes() }
-                        ?: throw BookImportException("This file couldn't be opened.")
-                    // By content: the picker's type and the name can be wrong.
-                    val format = when {
-                        bytes.size > 4 && String(bytes, 0, 4, Charsets.ISO_8859_1) == "%PDF" -> "PDF"
-                        bytes.size > 2 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte() -> "EPUB"
-                        name.endsWith(".pdf", true) -> "PDF"
-                        else -> throw BookImportException("Choose a PDF or EPUB file.")
-                    }
-                    val result = BookExtractor.extract(context, bytes, format) { p -> scope.launch { progress = p } }
-                    Triple(name, result, format)
-                }
-                val id = withContext(Dispatchers.IO) { state.saveExtracted(extracted) }
-                book = state.addExtractedBook(id, name, format, extracted)
-                stage = Stage.DONE
-            } catch (e: BookImportException) {
-                error = e.message.orEmpty()
-                stage = Stage.FAILED
-                logEvent("Import failed: $error")
-            } catch (e: Throwable) {
-                error = "Something went wrong reading this file. (${e.javaClass.simpleName})"
-                stage = Stage.FAILED
-                logEvent("ERROR import failed: ${e.javaClass.simpleName} ${e.message}")
-            }
+    val import = state.bookImport
+    val stage = import.stage
+    val progress = import.progress
+    // Finished imports were seen here: start over next time.
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        import.watched = true
+        onDispose {
+            import.watched = false
+            import.reset()
         }
     }
-
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) extract(uri) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) import.start(uri) }
 
     ModalBottomSheet(
-        onDismissRequest = { if (stage != Stage.EXTRACTING) onClose() },
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = { stage != Stage.EXTRACTING }),
+        onDismissRequest = onClose,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = AppColors.cream,
     ) {
         Column(
@@ -309,7 +266,7 @@ fun ImportSheet(onClose: () -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             when (stage) {
-                Stage.PICK -> {
+                BookImport.Stage.IDLE -> {
                     Title("Add a book", size = 22)
                     VGap(8.dp)
                     BodyText("PDF or EPUB, up to 100 MB. Scanned PDFs without text can't be read aloud.", center = true, size = 14)
@@ -321,7 +278,7 @@ fun ImportSheet(onClose: () -> Unit) {
                     }
                     TextButton(onClick = onClose) { Text("Cancel", color = AppColors.textSecondary) }
                 }
-                Stage.EXTRACTING -> {
+                BookImport.Stage.EXTRACTING -> {
                     IconBadge(Icons.Rounded.AutoStories, 88.dp)
                     VGap(16.dp)
                     Title("Preparing your book", size = 20)
@@ -329,10 +286,12 @@ fun ImportSheet(onClose: () -> Unit) {
                     BodyText("Extracting text  ${(progress.coerceIn(0f, 1f) * 100).toInt()}%", size = 14)
                     VGap(16.dp)
                     ProgressBar(progress, height = 8.dp)
-                    VGap(16.dp)
+                    VGap(12.dp)
+                    MutedText("You can close this: the book keeps importing, and you'll be told when it's ready.", center = true)
+                    TextButton(onClick = onClose) { Text("Close", color = AppColors.textSecondary) }
                 }
-                Stage.DONE -> {
-                    val b = book!!
+                BookImport.Stage.DONE -> {
+                    val b = import.book ?: return@Column
                     IconBadge(Icons.Rounded.Check, 88.dp)
                     VGap(16.dp)
                     Title("Ready to read", size = 20)
@@ -342,14 +301,14 @@ fun ImportSheet(onClose: () -> Unit) {
                     VGap(20.dp)
                     PrimaryButton("Done", onClick = onClose)
                 }
-                Stage.FAILED -> {
+                BookImport.Stage.FAILED -> {
                     IconBadge(Icons.Rounded.ErrorOutline, 88.dp)
                     VGap(16.dp)
                     Title("Can't read this file", size = 20)
                     VGap(8.dp)
-                    BodyText(error, center = true, size = 14)
+                    BodyText(import.error, center = true, size = 14)
                     VGap(20.dp)
-                    PrimaryButton("Choose another file") { stage = Stage.PICK }
+                    PrimaryButton("Choose another file") { import.reset() }
                     TextButton(onClick = onClose) { Text("Cancel", color = AppColors.textSecondary) }
                 }
             }
