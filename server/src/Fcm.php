@@ -12,13 +12,54 @@ final class Fcm
 
     public function __construct(string $serviceAccountFile)
     {
-        $account = is_file($serviceAccountFile)
-            ? json_decode((string)file_get_contents($serviceAccountFile), true) : null;
-        if (!is_array($account) || empty($account['private_key']) || empty($account['client_email'])
-            || empty($account['project_id'])) {
-            throw new RuntimeException("Not a Firebase service account key: $serviceAccountFile");
+        $problem = self::keyProblem($serviceAccountFile);
+        if ($problem !== null) {
+            throw new RuntimeException("Not a Firebase service account key: $serviceAccountFile ($problem)");
         }
-        $this->account = $account;
+        $this->account = self::readKey($serviceAccountFile);
+    }
+
+    /** The key file's JSON, without a leading byte-order mark (some editors add one). */
+    private static function readKey(string $file): ?array
+    {
+        if (!is_file($file)) return null;
+        $text = (string)@file_get_contents($file);
+        if (str_starts_with($text, "\xEF\xBB\xBF")) $text = substr($text, 3);
+        $json = json_decode($text, true);
+        return is_array($json) ? $json : null;
+    }
+
+    /**
+     * What's wrong with the service account key file, in words, or null if
+     * it looks usable (health.php shows this). Never includes the key.
+     */
+    public static function keyProblem(string $file): ?string
+    {
+        if ($file === '') return 'firebase_service_account is not set in config.php';
+        if (!is_file($file)) return 'file not found';
+        if (!is_readable($file)) return 'file not readable';
+        $account = self::readKey($file);
+        if ($account === null) return 'not valid JSON (damaged, incomplete or edited)';
+        if (isset($account['project_info'])) {
+            return "this is the app's google-services.json, not the server key: "
+                . 'Firebase console > Project settings > Service accounts > Generate new private key';
+        }
+        if (($account['type'] ?? '') !== 'service_account') return 'not a service account key ("type" is not "service_account")';
+        foreach (['project_id', 'client_email', 'private_key'] as $field) {
+            if (empty($account[$field]) || !is_string($account[$field])) return "missing \"$field\"";
+        }
+        if (!str_contains($account['private_key'], 'BEGIN PRIVATE KEY')) return 'private_key is damaged';
+        if (function_exists('openssl_pkey_get_private') && openssl_pkey_get_private($account['private_key']) === false) {
+            return 'private_key can\'t be read (damaged when copied?)';
+        }
+        return null;
+    }
+
+    /** The key's Firebase project id (not secret), if the file is readable. */
+    public static function keyProject(string $file): ?string
+    {
+        $account = self::readKey($file);
+        return is_array($account) && is_string($account['project_id'] ?? null) ? $account['project_id'] : null;
     }
 
     /**

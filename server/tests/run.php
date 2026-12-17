@@ -28,6 +28,25 @@ $db->exec(file_get_contents(__DIR__ . '/schema.sqlite.sql'));
 $lagos = 'Africa/Lagos';
 $ms = fn(string $s, string $tz = 'Africa/Lagos') => (new DateTimeImmutable($s, new DateTimeZone($tz)))->getTimestamp() * 1000;
 
+// ---- Firebase key check (health.php)
+$tmp = sys_get_temp_dir() . '/readalarm-key-test.json';
+$key = openssl_pkey_new(['private_key_bits' => 2048]);
+openssl_pkey_export($key, $pem);
+$good = ['type' => 'service_account', 'project_id' => 'readalarm-test', 'client_email' => 'x@y.iam.gserviceaccount.com', 'private_key' => $pem];
+file_put_contents($tmp, json_encode($good));
+check(Fcm::keyProblem($tmp) === null, 'key check: a service account key passes');
+check(Fcm::keyProject($tmp) === 'readalarm-test', 'key check: project id read');
+file_put_contents($tmp, "\xEF\xBB\xBF" . json_encode($good));
+check(Fcm::keyProblem($tmp) === null, 'key check: byte-order mark ignored');
+file_put_contents($tmp, json_encode(['project_info' => ['project_id' => 'p'], 'client' => []]));
+check(str_contains((string)Fcm::keyProblem($tmp), 'google-services.json'), "key check: the app's google-services.json named");
+file_put_contents($tmp, '{"type": "service_account", "project_id"');
+check(str_contains((string)Fcm::keyProblem($tmp), 'not valid JSON'), 'key check: damaged JSON');
+file_put_contents($tmp, json_encode(['private_key' => 'garbage'] + $good));
+check(Fcm::keyProblem($tmp) !== null, 'key check: damaged private key');
+check(Fcm::keyProblem('/nonexistent/key.json') === 'file not found', 'key check: missing file');
+@unlink($tmp);
+
 // ---- Schedule
 $fri = $ms('2026-11-20 18:00'); // A Friday.
 check(Schedule::next(true, [5], 19, 0, null, $lagos, $fri) === [$ms('2026-11-21 19:00'), 5], 'weekly: next Saturday 7 pm');
