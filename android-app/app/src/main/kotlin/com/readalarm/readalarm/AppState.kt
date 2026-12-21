@@ -109,7 +109,17 @@ class AppState(val context: Context) {
     /** A short message for the UI to show (a purchase, a finished import). */
     var notice by mutableStateOf<String?>(null)
 
-    val isPremium: Boolean get() = purchased
+    /** Premium: bought, or during the free trial. */
+    val isPremium: Boolean get() = purchased || trialActive
+
+    /** When the free Premium trial ends (ms); 0 before it has started. */
+    var trialEndsAt by mutableStateOf(0L)
+        private set
+    var trialActive by mutableStateOf(false)
+        private set
+
+    /** The trial's end has been handled (alarms trimmed), once. */
+    private var trialEndHandled = false
 
     val books = mutableStateListOf<BookInfo>()
     val alarms = mutableStateListOf<ReadingAlarm>()
@@ -163,6 +173,7 @@ class AppState(val context: Context) {
         loadPrices()
         refreshPermissions()
         speech.whenReady { loadVoices() }
+        checkTrial()
         applyFreeAlarmLimit()
         resyncAlarms()
         refreshMissed()
@@ -177,6 +188,8 @@ class AppState(val context: Context) {
         .put("version", 1)
         .put("onboardingDone", onboardingDone)
         .put("isPremium", purchased)
+        .put("trialEndsAt", trialEndsAt)
+        .put("trialEndHandled", trialEndHandled)
         .put("freeReadDay", freeReadDay)
         .put("freeReadSeconds", freeReadSeconds)
         .put("autoStartConfirmed", autoStartConfirmed)
@@ -195,6 +208,8 @@ class AppState(val context: Context) {
     private fun restore(o: JSONObject) {
         onboardingDone = o.optBoolean("onboardingDone")
         purchased = o.optBoolean("isPremium")
+        trialEndsAt = o.optLong("trialEndsAt")
+        trialEndHandled = o.optBoolean("trialEndHandled")
         freeReadDay = o.optString("freeReadDay")
         freeReadSeconds = o.optLong("freeReadSeconds")
         autoStartConfirmed = o.optBoolean("autoStartConfirmed")
@@ -306,6 +321,54 @@ class AppState(val context: Context) {
             BillingEventKind.FAILED -> notice = "The purchase didn't go through. ${e.message ?: "Please try again."}"
             BillingEventKind.CANCELLED -> {}
         }
+    }
+
+    // ---- Free Premium trial ------------------------------------------------
+
+    /** Whole days left in the trial (at least 1 while it's on). */
+    val trialDaysLeft: Int
+        get() = if (!trialActive) 0 else
+            ((trialEndsAt - System.currentTimeMillis() + 86_399_999L) / 86_400_000L).toInt().coerceAtLeast(1)
+
+    private val trialCheck = Runnable { checkTrial() }
+
+    /**
+     * Starts the trial the first time this build opens, keeps [trialActive]
+     * current, and handles its end once: without a purchase, only the
+     * first alarm set is kept. Run at start-up, on return to the app, and
+     * at the trial's end if the app is open then.
+     */
+    fun checkTrial() {
+        val now = System.currentTimeMillis()
+        val days = BuildConfig.TRIAL_DAYS
+        if (days > 0 && trialEndsAt == 0L && !purchased) {
+            trialEndsAt = now + days * 86_400_000L
+            changed()
+            logEvent("Premium trial started: $days days, until ${java.util.Date(trialEndsAt)}")
+        }
+        trialActive = trialEndsAt > now
+        main.removeCallbacks(trialCheck)
+        if (trialActive && trialEndsAt - now < 86_400_000L) main.postDelayed(trialCheck, trialEndsAt - now + 1_000L)
+        if (!trialActive && trialEndsAt > 0L && !trialEndHandled) {
+            trialEndHandled = true
+            changed()
+            logEvent("Premium trial ended${if (purchased) " (Premium bought)" else ""}")
+            if (!purchased) endTrial()
+        }
+    }
+
+    /** The trial ended without a purchase: only the first alarm set stays. */
+    private fun endTrial() {
+        val first = alarms.firstOrNull()
+        val extra = alarms.drop(1).toList()
+        extra.forEach(::deleteAlarm)
+        // 60-minute sessions are Premium: the kept alarm reads for 30.
+        if (first != null && first.durationMin > 30) upsertAlarm(first.copy(durationMin = 30))
+        logEvent("Trial end: kept alarm ${first?.id ?: "none"}, deleted ${extra.size}: ${extra.joinToString { it.id }}")
+        notice = "Your free Premium trial has ended." +
+            if (first != null) " Your first alarm (${formatTime(first.time)}) is kept" +
+                (if (extra.isEmpty()) "." else "; the other ${extra.size} ${if (extra.size == 1) "was" else "were"} deleted.")
+            else ""
     }
 
     /** Without Premium, alarms beyond the free limit are switched off
@@ -556,6 +619,7 @@ class AppState(val context: Context) {
     }
 
     fun resyncOnResume() {
+        checkTrial()
         refreshMissed()
         val last = lastResync
         if (last != null && Duration.between(last, LocalDateTime.now()) < RESYNC_COOLDOWN) return

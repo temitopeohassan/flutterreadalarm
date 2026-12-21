@@ -99,7 +99,7 @@ fun PaywallScreen(reason: PaywallReason) {
     var selected by remember { mutableStateOf(PremiumPlans.YEARLY) }
     var busy by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { if (state.storePrices.isEmpty()) state.loadPrices() }
-    LaunchedEffect(state.isPremium) { if (state.isPremium) nav.stack.removeAll { it is com.readalarm.readalarm.ui.Route.Paywall } }
+    LaunchedEffect(state.purchased) { if (state.purchased) nav.stack.removeAll { it is com.readalarm.readalarm.ui.Route.Paywall } }
 
     fun purchase() {
         busy = true

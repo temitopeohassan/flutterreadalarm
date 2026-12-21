@@ -193,21 +193,30 @@ fun SettingsScreen() {
     Column(Modifier.fillMaxSize()) {
         NavyHeader("Settings")
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp, 20.dp, 16.dp, 24.dp)) {
-            AppCard(color = AppColors.navy, onClick = if (state.isPremium) null else ({ nav.paywall() })) {
+            AppCard(color = AppColors.navy, onClick = if (state.purchased) null else ({ nav.paywall() })) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.AutoStories, null, tint = AppColors.orange, modifier = Modifier.size(32.dp))
                     Gap(14.dp)
                     Column(Modifier.weight(1f)) {
+                        val trial = state.trialActive && !state.purchased
                         Text(
-                            if (state.isPremium) "Premium is active" else "Go ad-free with Premium",
+                            when {
+                                trial -> "Premium trial: ${state.trialDaysLeft} day${if (state.trialDaysLeft == 1) "" else "s"} left"
+                                state.isPremium -> "Premium is active"
+                                else -> "Go ad-free with Premium"
+                            },
                             color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold,
                         )
                         Text(
-                            if (state.isPremium) "No ads. Manage it in Google Play → Subscriptions." else "Unlimited books, 60-min sessions, every voice.",
+                            when {
+                                trial -> "Subscribe to keep it. When the trial ends, only your first alarm is kept."
+                                state.isPremium -> "No ads. Manage it in Google Play → Subscriptions."
+                                else -> "Unlimited books, 60-min sessions, every voice."
+                            },
                             color = AppColors.navyText, fontSize = 13.sp,
                         )
                     }
-                    if (!state.isPremium) Icon(Icons.Rounded.ChevronRight, null, tint = Color.White)
+                    if (!state.purchased) Icon(Icons.Rounded.ChevronRight, null, tint = Color.White)
                 }
             }
             VGap(24.dp)

@@ -169,7 +169,10 @@ object Report {
                     "earlier versions' unchecked flag: ${state.autoStartConfirmed})",
             )
             appendLine("Keep alarms ready: ${state.keepAlarmsReady}")
-            appendLine("Premium: ${state.isPremium}")
+            appendLine(
+                "Premium: ${state.isPremium} (bought: ${state.purchased}, trial: " +
+                    (if (state.trialEndsAt == 0L) "not started" else "${if (state.trialActive) "on" else "ended"}, until ${java.util.Date(state.trialEndsAt)}") + ")",
+            )
             appendLine("Free reading left today: ${state.freeReadingLeft}")
             appendLine("Books: ${state.books.joinToString { "\"${it.title}\" ${"%.1f".format(it.progress * 100)}%" }}")
             appendLine("Last sessions: ${state.sessions.take(10).joinToString("; ") { "${it.startedAt} ${it.minutes} min ${it.endReason}" }}")

@@ -31,12 +31,16 @@ android {
         minSdk = 24
         targetSdk = 35
         // Above every Flutter build (whose per-ABI APKs used 1000-4000+).
-        versionCode = 10006
-        versionName = "1.0.6"
+        versionCode = 10007
+        versionName = "1.0.7"
 
         // The diagnostics APK (-Pdiagnostics=true): a "Generate Report" bar
         // on every screen.
         buildConfigField("boolean", "DIAGNOSTICS", (setting("diagnostics") == "true").toString())
+
+        // A free Premium trial of this many days, from the first time this
+        // build is opened (-PtrialDays=0 for none).
+        buildConfigField("int", "TRIAL_DAYS", (setting("trialDays").toIntOrNull() ?: 7).toString())
 
         // readalarm.net (server/): alarms are sent there, and it pushes
         // when one is due.
