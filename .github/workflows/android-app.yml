@@ -1,0 +1,81 @@
+name: Android app (Kotlin)
+
+# The Kotlin app in android-app/: unit tests, then the release APK and the
+# diagnostics APK (a "Generate Report" bar on every screen).
+on:
+  push:
+    branches: [main, 'claude/**']
+    paths: ['android-app/**', '.github/workflows/android-app.yml']
+  pull_request:
+    paths: ['android-app/**', '.github/workflows/android-app.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: android-app
+
+jobs:
+  build:
+    name: Test and build APKs
+    runs-on: ubuntu-latest
+    env:
+      # Build settings from the repository's Actions secrets (Settings →
+      # Secrets and variables → Actions). Empty ones fall back to defaults:
+      # Google's test ads, readalarm.net, and no push without Firebase.
+      ORG_GRADLE_PROJECT_admobAppId: ${{ secrets.ADMOB_APP_ID }}
+      ORG_GRADLE_PROJECT_admobBannerId: ${{ secrets.ADMOB_BANNER_ID }}
+      ORG_GRADLE_PROJECT_admobInterstitialId: ${{ secrets.ADMOB_INTERSTITIAL_ID }}
+      ORG_GRADLE_PROJECT_readalarmApiUrl: ${{ secrets.READALARM_API_URL }}
+      ORG_GRADLE_PROJECT_readalarmApiKey: ${{ secrets.READALARM_API_KEY }}
+      ORG_GRADLE_PROJECT_firebaseAppId: ${{ secrets.FIREBASE_APP_ID }}
+      ORG_GRADLE_PROJECT_firebaseApiKey: ${{ secrets.FIREBASE_API_KEY }}
+      ORG_GRADLE_PROJECT_firebaseProjectId: ${{ secrets.FIREBASE_PROJECT_ID }}
+      ORG_GRADLE_PROJECT_firebaseSenderId: ${{ secrets.FIREBASE_SENDER_ID }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Unit tests
+        run: ./gradlew --no-daemon testReleaseUnitTest
+
+      - name: Build release APK
+        run: |
+          ./gradlew --no-daemon assembleRelease
+          mkdir -p ../apks
+          cp app/build/outputs/apk/release/app-release.apk ../apks/readalarm.apk
+
+      - name: Build diagnostics APK
+        run: |
+          ./gradlew --no-daemon assembleRelease -Pdiagnostics=true
+          cp app/build/outputs/apk/release/app-release.apk ../apks/readalarm-diagnostics.apk
+
+      # Same certificate as the Flutter builds, so these install as updates.
+      - name: Show the signing certificate
+        run: |
+          apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n1)
+          "$apksigner" verify --print-certs ../apks/readalarm.apk | grep -i sha-256
+          ls -l ../apks
+
+      - name: Upload APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: readalarm-kotlin-apks-${{ github.sha }}
+          path: apks/
+          if-no-files-found: error
+
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports-${{ github.sha }}
+          path: android-app/app/build/reports/

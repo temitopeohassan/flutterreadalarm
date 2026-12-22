@@ -92,7 +92,7 @@ class _ReadAlarmAppState extends State<ReadAlarmApp>
       widget.state
           .reloadFromStorage()
           .whenComplete(widget.state.refreshPermissions)
-          .whenComplete(widget.state.resyncAlarms)
+          .whenComplete(widget.state.resyncOnResume)
           .whenComplete(widget.state.refreshPurchases);
     }
   }

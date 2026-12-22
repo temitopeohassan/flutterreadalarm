@@ -148,7 +148,16 @@ object AlarmEngine {
 
     /** Stores and schedules [e], replacing any ring with its id. */
     fun set(context: Context, e: Entry) {
-        prefs(context).edit().putString("${e.id}", e.toJson()).apply()
+        val json = e.toJson()
+        // Unchanged, still held by Android, and its next ring still ahead:
+        // nothing to do (the app sends every alarm each time it opens).
+        val armed = rung(context).getLong("armed_${e.id}", 0L)
+        if (prefs(context).getString("${e.id}", null) == json && isRegistered(context, e.id) &&
+            armed > System.currentTimeMillis() && armed == nextTrigger(e)
+        ) {
+            return
+        }
+        prefs(context).edit().putString("${e.id}", json).apply()
         arm(context, e)
         changed(context)
     }

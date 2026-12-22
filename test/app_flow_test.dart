@@ -1,3 +1,4 @@
+import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -586,9 +587,19 @@ void main() {
     await tester.pumpAndSettle();
     fakes.alarms.dropAll();
 
+    // Straight back: within the cooldown, nothing is redone.
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pumpAndSettle();
+    expect(fakes.alarms.scheduled, isEmpty);
+
+    // Back two minutes later: every alarm checked and put back.
+    await withClock(Clock.fixed(DateTime.now().add(const Duration(minutes: 2))),
+        () async {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+    });
     expect(fakes.alarms.scheduled.keys, ['a1']);
     await close(tester, state);
   });

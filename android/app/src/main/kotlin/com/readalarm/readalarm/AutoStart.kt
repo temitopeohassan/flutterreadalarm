@@ -63,6 +63,12 @@ class AutoStart(private val activity: Activity) {
             val launch = activity.packageManager.getLaunchIntentForPackage(pkg) ?: continue
             tries += Try(launch, "manager")
         }
+        // Last: Android's own page for ReadAlarm (Battery, background use).
+        tries += Try(
+            Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                .setData(android.net.Uri.parse("package:${activity.packageName}")),
+            "appinfo",
+        )
         val seen = mutableSetOf<String>()
         tryNext(tries.filter { seen.add(it.intent.toUri(0)) }, 0, mutableListOf(), done)
     }

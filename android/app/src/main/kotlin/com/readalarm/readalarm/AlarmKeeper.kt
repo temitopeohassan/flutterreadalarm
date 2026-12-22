@@ -116,9 +116,17 @@ class AlarmKeeperService : Service() {
         val notification = AlarmKeeper.notification(this)
         if (Build.VERSION.SDK_INT < 34) {
             return try {
-                startForeground(AlarmKeeper.NOTIFICATION_ID, notification)
+                if (Build.VERSION.SDK_INT >= 29) {
+                    // Android 10–13 don't know the manifest's Android 14
+                    // types (systemExempted, specialUse): ask for no type,
+                    // rather than whatever the manifest's bits mean there.
+                    startForeground(AlarmKeeper.NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_NONE)
+                } else {
+                    startForeground(AlarmKeeper.NOTIFICATION_ID, notification)
+                }
                 true
             } catch (e: Exception) {
+                AlarmEngine.log(this, "Keep alarms ready: refused (${e.javaClass.simpleName})")
                 false
             }
         }

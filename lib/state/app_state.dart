@@ -131,7 +131,7 @@ class AppState extends ChangeNotifier {
     await state.refreshPermissions();
     unawaited(state.loadVoices());
     await state._applyFreeAlarmLimit();
-    await state._syncAlarms();
+    await state.resyncAlarms();
     final launch = await services.alarms.takeLaunch();
     logEvent('App started${launch == null ? '' : ' by alarm '
             '${launch.payload.alarmId} (${launch.action.name})'}. '
@@ -617,7 +617,22 @@ class AppState extends ChangeNotifier {
   /// Puts back any alarms the system dropped while the app was away.
   Future<void> resyncAlarms() async {
     if (_disposed) return;
+    _lastResync = clock.now();
     await _syncAlarms();
+  }
+
+  DateTime? _lastResync;
+
+  /// How often coming back to the app checks every alarm again: switching
+  /// apps back and forth shouldn't redo it each time (slow phones drop
+  /// frames, and each check also contacts the server).
+  static const resyncCooldown = Duration(minutes: 1);
+
+  /// On return to the app: [resyncAlarms], at most once a [resyncCooldown].
+  Future<void> resyncOnResume() async {
+    final last = _lastResync;
+    if (last != null && clock.now().difference(last) < resyncCooldown) return;
+    await resyncAlarms();
   }
 
   /// Handles a ringing alarm the user opened or acted on.

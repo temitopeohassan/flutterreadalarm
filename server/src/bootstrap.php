@@ -25,3 +25,18 @@ function readalarm_now_ms(): int
 {
     return (int)floor(microtime(true) * 1000);
 }
+
+/** The server's logs folder (next to src/, outside the web). */
+function readalarm_logs_dir(): string
+{
+    return dirname(__DIR__) . '/logs';
+}
+
+/** Seconds since the cron job last ran, or null if it never has. */
+function readalarm_cron_age(): ?int
+{
+    $file = readalarm_logs_dir() . '/last_run';
+    if (!is_file($file)) return null;
+    $at = (int)trim((string)@file_get_contents($file));
+    return $at > 0 ? max(0, time() - $at) : null;
+}

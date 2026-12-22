@@ -1,21 +1,26 @@
 <?php
 // Sends the pushes for alarms that are due. Run every minute by cron
 // (hosting panel → Cron Jobs):
-//   * * * * * php /home/USER/readalarm-server/cron/send_due.php >> /home/USER/readalarm-server/logs/cron.log 2>&1
+//   * * * * * /usr/local/bin/php /home/USER/readalarm-server/cron/send_due.php >> /home/USER/readalarm-server/logs/cron.log 2>&1
 // Each run checks every 10 seconds for just under a minute.
 
 declare(strict_types=1);
 
-if (PHP_SAPI !== 'cli') exit("Run from cron, not the web.\n");
+// Not from the web. Some hosts' cron "php" is the CGI build (which prints
+// web headers first): that's fine too, as long as no web request started it.
+if (PHP_SAPI !== 'cli' && isset($_SERVER['REQUEST_METHOD'])) exit("Run from cron, not the web.\n");
 
 require __DIR__ . '/../src/bootstrap.php';
 
 $config = readalarm_config();
-@mkdir(__DIR__ . '/../logs');
+@mkdir(readalarm_logs_dir());
 
 // One run at a time.
-$lock = fopen(__DIR__ . '/../logs/send_due.lock', 'c');
+$lock = fopen(readalarm_logs_dir() . '/send_due.lock', 'c');
 if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) exit(0);
+
+// For health.php: when the job last really ran.
+@file_put_contents(readalarm_logs_dir() . '/last_run', (string)time());
 
 $db = Db::connect($config);
 $fcm = null;
