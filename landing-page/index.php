@@ -1,3 +1,16 @@
+<?php
+// readalarm.net home page. The app's API lives in /api/v1/ and never
+// calls this file. Programs that ask for JSON (?format=json, or an
+// Accept header without text/html) still get the old API notice.
+$accept = $_SERVER['HTTP_ACCEPT'] ?? '';
+if (($_GET['format'] ?? '') === 'json'
+    || (stripos($accept, 'application/json') !== false && stripos($accept, 'text/html') === false)) {
+    header('Content-Type: application/json');
+    echo json_encode(['service' => 'ReadAlarm API', 'docs' => 'https://github.com/temitopeohassan/flutterreadalarm/tree/main/server']);
+    exit;
+}
+header('Content-Type: text/html; charset=utf-8');
+?>
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -417,7 +430,7 @@
 
 <footer>
   <div class="wrap foot">
-    <div>© <span id="year">2026</span> ReadAlarm</div>
+    <div>© <span id="year"><?= date("Y") ?></span> ReadAlarm</div>
     <div>
       <a href="privacy.html">Privacy policy</a>
       <a href="mailto:hello@readalarm.net">Contact</a>
@@ -425,6 +438,5 @@
   </div>
 </footer>
 
-<script>document.getElementById('year').textContent = new Date().getFullYear();</script>
 </body>
 </html>
