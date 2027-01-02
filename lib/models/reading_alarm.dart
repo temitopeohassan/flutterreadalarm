@@ -318,8 +318,8 @@ class SampleData {
   static final books = <BookInfo>[
     BookInfo(
       id: 'b1',
-      title: 'The Midnight Library',
-      author: 'Matt Haig',
+      title: 'Pride and Prejudice',
+      author: 'Jane Austen',
       chapter: 'Chapter 12',
       position: 420,
       sentenceCount: 1000,
@@ -328,8 +328,8 @@ class SampleData {
     ),
     BookInfo(
       id: 'b2',
-      title: 'Atomic Habits',
-      author: 'James Clear',
+      title: 'Walden',
+      author: 'Henry David Thoreau',
       format: 'PDF',
       chapter: 'Chapter 4',
       position: 180,
@@ -339,8 +339,8 @@ class SampleData {
     ),
     BookInfo(
       id: 'b3',
-      title: 'Project Hail Mary',
-      author: 'Andy Weir',
+      title: 'Moby-Dick',
+      author: 'Herman Melville',
       chapter: 'Chapter 21',
       position: 670,
       sentenceCount: 1000,
