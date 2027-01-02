@@ -156,7 +156,7 @@ void main() {
     final (state, fakes) = await demoState();
     await tester.pumpWidget(ReadAlarmApp(state: state));
     await tapText(tester, 'Library');
-    await tapText(tester, 'Atomic Habits');
+    await tapText(tester, 'Walden');
     // Tapping a book offers reading or an alarm; it's 18% in.
     expect(find.text('Set an alarm'), findsOneWidget);
     await tapText(tester, 'Continue reading');
@@ -175,10 +175,10 @@ void main() {
     await tester.pump();
     expect(state.reader.playing, isFalse);
 
-    await tapText(tester, 'Atomic Habits');
+    await tapText(tester, 'Walden');
     await tapText(tester, 'Stop and save');
     expect(find.text('Session complete'), findsOneWidget);
-    expect(state.sessions.first.bookTitle, 'Atomic Habits');
+    expect(state.sessions.first.bookTitle, 'Walden');
     await tapText(tester, 'Done');
     expect(find.byType(MainShell), findsOneWidget);
     await close(tester, state);
@@ -463,7 +463,7 @@ void main() {
     }
     await tester.pumpWidget(ReadAlarmApp(state: state));
     await tapText(tester, 'Library');
-    await tapText(tester, 'Project Hail Mary');
+    await tapText(tester, 'Moby-Dick');
     await tapText(tester, 'Set an alarm');
 
     // Free users can add one alarm; the editor has the book chosen.
@@ -471,7 +471,7 @@ void main() {
     expect(
         find.descendant(
             of: find.byType(DropdownButton<BookInfo>),
-            matching: find.text('Project Hail Mary')),
+            matching: find.text('Moby-Dick')),
         findsWidgets);
     await tapText(tester, 'Save alarm');
 
@@ -511,7 +511,7 @@ void main() {
     await tapText(tester, 'Save alarm');
 
     expect(find.text('An alarm is already set for then'), findsOneWidget);
-    expect(find.textContaining('The Midnight Library'), findsWidgets);
+    expect(find.textContaining('Pride and Prejudice'), findsWidgets);
     await tapText(tester, 'OK');
     expect(state.alarms, hasLength(count));
     expect(find.text('Set new alarm'), findsOneWidget, reason: 'still open');
@@ -552,7 +552,7 @@ void main() {
     state.updatePosition('b2', 0);
     await tester.pumpWidget(ReadAlarmApp(state: state));
     await tapText(tester, 'Library');
-    await tapText(tester, 'Atomic Habits');
+    await tapText(tester, 'Walden');
     await tapText(tester, 'Start reading');
     expect(
         find.textContaining('Free reading left today: 15:00'), findsOneWidget);
@@ -574,7 +574,7 @@ void main() {
     await tester.pump(const Duration(seconds: 5)); // Let the message go.
     await tapText(tester, 'Done');
     await tapText(tester, 'Library');
-    await tapText(tester, 'Atomic Habits');
+    await tapText(tester, 'Walden');
     await tapText(tester, 'Continue reading');
     expect(find.text('You\'ve used today\'s 15 free minutes'), findsOneWidget);
     expect(state.reader.active, isFalse);

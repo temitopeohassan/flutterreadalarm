@@ -116,7 +116,7 @@ void main() {
 
     await tapText(tester, 'Library');
     await _shot(tester, '14_library');
-    await tapText(tester, 'Project Hail Mary');
+    await tapText(tester, 'Moby-Dick');
     await _shot(tester, '14b_library_book_options');
     await tapText(tester, 'Cancel');
     await tapText(tester, 'Stats');
@@ -142,7 +142,7 @@ void main() {
     await _shot(tester, '19_now_playing');
     await tester.tap(find.byTooltip('Minimise'));
     await _shot(tester, '20_mini_player');
-    await tapText(tester, 'The Midnight Library');
+    await tapText(tester, 'Pride and Prejudice');
     await tapText(tester, 'Stop and save');
     await _shot(tester, '21_session_complete');
     await tapText(tester, 'Done');
@@ -156,7 +156,7 @@ void main() {
 
     // Use up today's free reading: most of it already gone.
     state.countFreeReading(const Duration(minutes: 14, seconds: 50));
-    await tapText(tester, 'Atomic Habits');
+    await tapText(tester, 'Walden');
     await tapText(tester, 'Continue reading');
     await tester.pump(const Duration(seconds: 12));
     await _shot(tester, '11_paywall_daily_limit');
