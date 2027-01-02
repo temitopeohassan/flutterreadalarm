@@ -198,10 +198,8 @@ fun SettingsScreen() {
                     Icon(Icons.Rounded.AutoStories, null, tint = AppColors.orange, modifier = Modifier.size(32.dp))
                     Gap(14.dp)
                     Column(Modifier.weight(1f)) {
-                        val trial = state.trialActive && !state.purchased
                         Text(
                             when {
-                                trial -> "Premium trial: ${state.trialDaysLeft} day${if (state.trialDaysLeft == 1) "" else "s"} left"
                                 state.isPremium -> "Premium is active"
                                 else -> "Go ad-free with Premium"
                             },
@@ -209,7 +207,6 @@ fun SettingsScreen() {
                         )
                         Text(
                             when {
-                                trial -> "Subscribe to keep it. When the trial ends, only your first alarm is kept."
                                 state.isPremium -> "No ads. Manage it in Google Play → Subscriptions."
                                 else -> "Unlimited books, 60-min sessions, every voice."
                             },
