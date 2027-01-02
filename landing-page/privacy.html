@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy policy – ReadAlarm</title>
+<meta name="description" content="How the ReadAlarm Android app handles your information.">
+<meta name="theme-color" content="#1C2A55">
+<link rel="icon" type="image/svg+xml" href="images/icon.svg">
+<style>
+  :root {
+    --navy: #1C2A55;
+    --orange: #EF7A3B;
+    --orange-dark: #D9652A;
+    --peach: #FDE8DA;
+    --peach-border: #F7D2BC;
+    --cream: #FBF7F3;
+    --text: #1A2342;
+    --text-2: #5B6275;
+    --white: #FFFFFF;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    color: var(--text);
+    background: var(--cream);
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: var(--orange-dark); }
+  .wrap { max-width: 780px; margin: 0 auto; padding: 0 20px; }
+  header { background: var(--cream); border-bottom: 1px solid rgba(28, 42, 85, 0.06); }
+  .nav { display: flex; align-items: center; justify-content: space-between; height: 64px; max-width: 1120px; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 20px; color: var(--navy); text-decoration: none; }
+  .brand img { width: 36px; height: 36px; border-radius: 10px; }
+  .back { color: var(--text-2); text-decoration: none; font-weight: 500; font-size: 15px; }
+  .back:hover { color: var(--navy); }
+  main { padding: 48px 0 72px; }
+  h1 { font-size: clamp(32px, 5vw, 44px); line-height: 1.1; color: var(--navy); margin: 0 0 10px; letter-spacing: -0.02em; }
+  .updated { color: var(--text-2); margin: 0 0 28px; }
+  .summary {
+    background: var(--peach); border: 1px solid var(--peach-border); border-radius: 16px;
+    padding: 20px 24px; margin-bottom: 36px;
+  }
+  .summary p { margin: 0 0 8px; font-weight: 600; color: var(--navy); }
+  .summary ul { margin: 0; padding-left: 20px; }
+  h2 { font-size: 22px; color: var(--navy); margin: 40px 0 10px; }
+  h3 { font-size: 17px; color: var(--navy); margin: 22px 0 6px; }
+  p, li { color: var(--text); }
+  ul { padding-left: 22px; }
+  li { margin-bottom: 6px; }
+  table { width: 100%; border-collapse: collapse; margin: 12px 0 8px; font-size: 15px; background: var(--white); border-radius: 12px; overflow: hidden; }
+  th, td { text-align: left; padding: 12px 14px; border-bottom: 1px solid rgba(28, 42, 85, 0.08); vertical-align: top; }
+  th { background: var(--navy); color: var(--white); font-weight: 600; }
+  tr:last-child td { border-bottom: 0; }
+  .table-scroll { overflow-x: auto; }
+  footer { background: var(--navy); color: rgba(255,255,255,.72); padding: 28px 0; font-size: 14px; }
+  footer .wrap { max-width: 1120px; display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+  footer a { color: var(--white); text-decoration: none; }
+  footer a:hover { text-decoration: underline; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap nav">
+    <a class="brand" href="./"><img src="images/icon.svg" alt="" width="36" height="36">ReadAlarm</a>
+    <a class="back" href="./">← Back to home</a>
+  </div>
+</header>
+
+<main>
+  <div class="wrap">
+    <h1>Privacy policy</h1>
+    <p class="updated">Last updated: 2 January 2027</p>
+
+    <div class="summary">
+      <p>The short version</p>
+      <ul>
+        <li>Your books stay on your phone. We never upload the files.</li>
+        <li>We don't ask for your name, email address, phone number or location, and there is no account to create.</li>
+        <li>To make sure your alarms ring, a copy of your alarm times is kept on our server, linked to a random ID rather than to you.</li>
+        <li>On the free plan, Google shows ads. Premium has no ads.</li>
+        <li>We don't sell your information.</li>
+      </ul>
+    </div>
+
+    <p>This policy explains what information the ReadAlarm Android app ("ReadAlarm", "the app", "we", "us") uses, why, and the choices you have. It applies to the app and to the website readalarm.net.</p>
+
+    <h2>1. Information that stays on your phone</h2>
+    <p>Most of what you do in ReadAlarm is stored only on your device, in the app's private storage:</p>
+    <ul>
+      <li><strong>Your books.</strong> When you import a PDF or EPUB, the app extracts its text and keeps it on your phone. The book files and their text are never sent to us.</li>
+      <li><strong>Reading progress, stats and settings:</strong> your place in each book, reading minutes, streaks, session history, and your chosen voice, speed and pitch.</li>
+      <li><strong>An activity log</strong> of alarm and app events, used only if you choose to send us a problem report (see section 4).</li>
+    </ul>
+    <p>Books are read aloud by your phone's own text-to-speech engine. If you pick a voice that your phone's speech engine runs online, that engine's own privacy policy applies.</p>
+    <p>All of this is deleted when you uninstall the app or clear its data.</p>
+
+    <h2>2. Information sent to our server to make alarms reliable</h2>
+    <p>Some Android phones close apps in the background, which can stop an alarm from ringing. As a backup, ReadAlarm keeps a copy of your alarms on our server at readalarm.net, and the server sends your phone a push message when an alarm is due.</p>
+    <p>For this, the app sends:</p>
+    <div class="table-scroll">
+    <table>
+      <tr><th>What</th><th>Why</th></tr>
+      <tr><td>A random device ID and secret, created by the app when it's first installed</td><td>To tell your phone's alarms apart from other phones'. It isn't linked to your name, your Google account or your phone's hardware IDs.</td></tr>
+      <tr><td>A Firebase Cloud Messaging push token</td><td>So the server can send your phone the backup alarm message.</td></tr>
+      <tr><td>Your alarms: time, repeat days, session length, whether they're on, and the title of the book each one reads</td><td>So the server knows when to send the backup alarm, and the notification can show which book it opens.</td></tr>
+      <tr><td>Your time zone, the app version and the platform (Android)</td><td>So alarms are sent at the right local time, and to fix problems with particular versions.</td></tr>
+    </table>
+    </div>
+    <p>Our server also keeps a log of the push messages it sends (which alarm, when, and whether it was delivered). These log entries are deleted after 30 days. Like most websites, our web host may briefly record technical details of requests, such as IP addresses, in its server logs for security and troubleshooting.</p>
+    <p>When you delete an alarm in the app, it is deleted from the server too. Information about your device and its alarms is kept while the app uses it. To have it removed from the server, for example after uninstalling, email us with the request (see section 9).</p>
+
+    <h2>3. Services provided by Google</h2>
+    <h3>Advertising (free plan only)</h3>
+    <p>On the free plan, the app shows ads provided by Google AdMob. To show and measure ads, and to prevent fraud, the Google Mobile Ads SDK may collect your device's advertising ID, general location worked out from your IP address, device and app information, and how you interact with ads. Where the law requires it, such as in the UK and the European Economic Area, the app asks for your consent first using Google's consent tool. You can change that choice at any time under <strong>Settings → Ad privacy options</strong> in the app.</p>
+    <p>You can reset or delete your advertising ID, or opt out of personalised ads, in your phone's settings under <strong>Google → Ads</strong> (or <strong>Privacy → Ads</strong>). Premium subscribers don't see ads, and the ads SDK isn't started for them.</p>
+    <p>Learn more in <a href="https://policies.google.com/technologies/partner-sites" rel="noopener">how Google uses information from apps that use its services</a>.</p>
+
+    <h3>Subscriptions (Google Play Billing)</h3>
+    <p>Premium is bought and managed through Google Play. Google handles the payment, and we never see your card or payment details. The app receives only a confirmation of whether your subscription is active. You can manage or cancel it in the Play Store under <strong>Payments &amp; subscriptions</strong>.</p>
+
+    <h3>Push messages (Firebase Cloud Messaging)</h3>
+    <p>Backup alarm messages are delivered through Google's Firebase Cloud Messaging, which gives the app the push token described in section 2.</p>
+    <p>Google's handling of this information is covered by the <a href="https://policies.google.com/privacy" rel="noopener">Google Privacy Policy</a>.</p>
+
+    <h2>4. Problem reports you choose to send</h2>
+    <p>If you tap <strong>Send a problem report</strong> in the app's settings, it creates a diagnostic report and opens your email app so you can send it to our support address. The report contains app and alarm settings, phone model and Android version, permission status, the titles of your books and your progress in them, recent reading sessions, and the activity log. It doesn't contain book files or text. Nothing is sent unless you send the email yourself, and when you do, we also receive your email address. We use reports only to fix problems and delete them when they're no longer needed.</p>
+
+    <h2>5. Permissions the app asks for</h2>
+    <ul>
+      <li><strong>Alarms and reminders, and full-screen notifications:</strong> to ring at the exact time, including over the lock screen.</li>
+      <li><strong>Notifications:</strong> to show the alarm and let you control reading from the notification and lock screen.</li>
+      <li><strong>Run at start-up and unrestricted battery use:</strong> to put your alarms back after a restart and stop the phone closing the app before an alarm.</li>
+      <li><strong>Internet:</strong> for the backup alarm server, ads and subscriptions.</li>
+    </ul>
+    <p>ReadAlarm doesn't access your contacts, camera, microphone, location or photos. Books are opened only through Android's file picker, and only the files you choose.</p>
+
+    <h2>6. How information is protected and shared</h2>
+    <p>Information sent to our server travels over an encrypted (HTTPS) connection. Each phone's requests are checked with its own secret, which the server stores only in hashed form.</p>
+    <p>We don't sell your information, and we don't share it with anyone except:</p>
+    <ul>
+      <li>the Google services described in section 3</li>
+      <li>our web hosting provider, which stores the server data for us</li>
+      <li>authorities, where the law requires it</li>
+    </ul>
+
+    <h2>7. Children</h2>
+    <p>ReadAlarm is not directed at children under 13, and we don't knowingly collect information from them. If you believe a child has used the app and want their information removed from our server, please contact us.</p>
+
+    <h2>8. Your choices and rights</h2>
+    <ul>
+      <li><strong>Delete everything on your phone:</strong> uninstall the app, or clear its storage in Android settings.</li>
+      <li><strong>Delete your alarms from our server:</strong> delete them in the app, or email us to remove your device's data completely.</li>
+      <li><strong>Ads:</strong> use <em>Ad privacy options</em> in the app or your phone's ad settings, or subscribe to Premium for no ads.</li>
+      <li><strong>Access, correction or deletion:</strong> depending on where you live (for example under the Nigeria Data Protection Act, the GDPR or US state laws), you may have the right to access, correct or delete your information, or object to its use. Email us and we'll respond within 30 days. Because we don't know who you are, we may ask you to send a problem report from the app, which includes the start of your random device ID, so we can find your data.</li>
+    </ul>
+
+    <h2>9. Contact</h2>
+    <p>For questions about this policy or your information, email <a href="mailto:hello@readalarm.net">hello@readalarm.net</a>.</p>
+
+    <h2>10. Changes to this policy</h2>
+    <p>We'll update this page if the app's handling of information changes, and change the date at the top. If a change is significant, we'll also mention it in the app or in the Play Store release notes.</p>
+  </div>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div>© 2027 ReadAlarm</div>
+    <div><a href="./">Home</a> &nbsp;·&nbsp; <a href="mailto:hello@readalarm.net">Contact</a></div>
+  </div>
+</footer>
+
+</body>
+</html>
