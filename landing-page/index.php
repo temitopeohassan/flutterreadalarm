@@ -433,6 +433,7 @@ header('Content-Type: text/html; charset=utf-8');
     <div>© <span id="year"><?= date("Y") ?></span> ReadAlarm</div>
     <div>
       <a href="privacy.html">Privacy policy</a>
+      <a href="terms.html">Terms of service</a>
       <a href="mailto:hello@readalarm.net">Contact</a>
     </div>
   </div>
