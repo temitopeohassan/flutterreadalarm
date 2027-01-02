@@ -25,13 +25,14 @@ import android.os.Vibrator
  * Rings a reading alarm natively: the alarm sound on the alarm volume, a
  * vibration, and a full-screen notification that opens ReadAlarm over the
  * lock screen. Runs before Flutter has started, so it rings at once even
- * when the app was closed. Stops when the user acts on it, or after 10
- * minutes.
+ * when the app was closed. Stops when the user acts on it, or after 60
+ * seconds, leaving a quiet notification to open the book from.
  */
 class AlarmRingService : Service() {
     companion object {
         private const val CHANNEL = "alarm_ringing"
-        private const val RING_FOR_MS = 10 * 60_000L
+        /** How long an alarm rings if nobody acts on it. */
+        const val RING_FOR_MS = 60_000L
 
         fun start(context: Context, id: Int) {
             val intent = Intent(context, AlarmRingService::class.java).putExtra(AlarmEngine.EXTRA_ID, id)
@@ -82,7 +83,7 @@ class AlarmRingService : Service() {
         play()
         vibrate()
         handler.removeCallbacksAndMessages(null)
-        handler.postDelayed({ stopSelf() }, RING_FOR_MS)
+        handler.postDelayed({ timedOut(id) }, RING_FOR_MS)
         // Open ReadAlarm's alarm screen. Android 10+ may refuse from the
         // background; the full-screen notification opens it then.
         try {
@@ -95,6 +96,18 @@ class AlarmRingService : Service() {
             AlarmEngine.log(this, "Alarm $id: couldn't open the screen directly (${e.javaClass.simpleName})")
         }
         return START_NOT_STICKY
+    }
+
+    /** Nobody acted on the alarm in time: go quiet, but keep a notification to open it from. */
+    private fun timedOut(id: Int) {
+        AlarmEngine.log(this, "Alarm $id: stopped ringing after ${RING_FOR_MS / 1000}s without an answer")
+        try {
+            if (Build.VERSION.SDK_INT >= 24) stopForeground(STOP_FOREGROUND_DETACH) else @Suppress("DEPRECATION") stopForeground(false)
+            getSystemService(NotificationManager::class.java).notify(id.coerceAtLeast(1), quietNotification(id))
+        } catch (e: Exception) {
+            AlarmEngine.log(this, "Alarm $id: couldn't leave its notification (${e.javaClass.simpleName})")
+        }
+        stopSelf()
     }
 
     private fun play() {
@@ -139,6 +152,33 @@ class AlarmRingService : Service() {
         } else {
             vibrator.vibrate(pattern, 0)
         }
+    }
+
+    /** After the ring stopped by itself: no sound, no full screen, swipe to dismiss. */
+    @Suppress("DEPRECATION")
+    private fun quietNotification(id: Int): Notification {
+        val builder = if (Build.VERSION.SDK_INT >= 26) {
+            Notification.Builder(this, CHANNEL)
+        } else {
+            Notification.Builder(this).setPriority(Notification.PRIORITY_DEFAULT)
+        }
+        val icon = Icon.createWithResource(this, R.drawable.ic_stat_readalarm)
+        return builder
+            .setSmallIcon(R.drawable.ic_stat_readalarm)
+            .setContentTitle(AlarmEngine.rungTitle(this, id))
+            .setContentText("Your reading alarm rang. Tap to start reading.")
+            .setCategory(Notification.CATEGORY_REMINDER)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setOnlyAlertOnce(true)
+            .setOngoing(false)
+            .setAutoCancel(true)
+            .setContentIntent(AlarmEngine.screenIntent(this, AlarmEngine.ACTION_OPEN, id))
+            .addAction(
+                Notification.Action.Builder(
+                    icon, "Start reading", AlarmEngine.screenIntent(this, AlarmEngine.ACTION_START, id),
+                ).build(),
+            )
+            .build()
     }
 
     @Suppress("DEPRECATION")

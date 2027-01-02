@@ -440,8 +440,8 @@ object AlarmEngine {
         val store = rung(context)
         val id = store.getInt("ringing_id", -1)
         val since = store.getLong("ringing_at", 0L)
-        // A ring lasts 10 minutes; a stale mark means its process died.
-        return if (id >= 0 && System.currentTimeMillis() - since < 11 * 60_000L) id else null
+        // A ring lasts a minute; a stale mark means its process died.
+        return if (id >= 0 && System.currentTimeMillis() - since < AlarmRingService.RING_FOR_MS + 60_000L) id else null
     }
 
     internal fun setRinging(context: Context, id: Int?) {

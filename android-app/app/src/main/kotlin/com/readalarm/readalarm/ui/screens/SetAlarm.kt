@@ -1,6 +1,11 @@
 package com.readalarm.readalarm.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -21,8 +26,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.EditCalendar
 import androidx.compose.material.icons.rounded.Event
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -32,7 +35,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -40,6 +42,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -48,6 +55,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -69,6 +80,8 @@ import com.readalarm.readalarm.ui.NavyHeader
 import com.readalarm.readalarm.ui.PremiumChip
 import com.readalarm.readalarm.ui.PrimaryButton
 import com.readalarm.readalarm.ui.VGap
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -206,51 +219,106 @@ private fun Label(text: String) {
     Text(text, Modifier.padding(top = 20.dp, bottom = 10.dp), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = AppColors.navy)
 }
 
-/** Hour : minute : AM/PM with chevrons. */
+/** Hour : minute : AM/PM as scrolling wheels: swipe to any value, or tap one. */
 @Composable
 private fun TimeSpinner(time: LocalTime, onChange: (LocalTime) -> Unit) {
-    var focus by remember { mutableIntStateOf(1) }
-    fun step(field: Int, delta: Int) {
-        focus = field
-        onChange(
-            when (field) {
-                0 -> time.plusHours(delta.toLong())
-                1 -> time.withMinute(Math.floorMod(time.minute + delta, 60))
-                else -> time.plusHours(12)
-            },
-        )
-    }
     val h = time.hour % 12
-    val hour = (if (h == 0) 12 else h).toString().padStart(2, '0')
-    val minute = time.minute.toString().padStart(2, '0')
-    val period = if (time.hour < 12) "AM" else "PM"
-    Row(
+    val hour12 = if (h == 0) 12 else h
+    val pm = time.hour >= 12
+    fun build(hour: Int, minute: Int, isPm: Boolean) =
+        LocalTime.of((hour % 12) + if (isPm) 12 else 0, minute)
+    Box(
         Modifier.fillMaxWidth().background(AppColors.surface, RoundedCornerShape(16.dp)).padding(vertical = 8.dp),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
+        contentAlignment = Alignment.Center,
     ) {
-        @Composable
-        fun column(field: Int, value: String, label: String, alwaysOrange: Boolean = false) {
-            val focused = focus == field && !alwaysOrange
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                IconButton(onClick = { step(field, 1) }) { Icon(Icons.Rounded.KeyboardArrowUp, "Later ${label.lowercase()}", tint = AppColors.textMuted) }
-                Box(
-                    Modifier.background(if (focused) AppColors.orange else Color.Transparent, RoundedCornerShape(12.dp))
-                        .clickable { focus = field }.padding(horizontal = 12.dp, vertical = 4.dp),
-                ) {
-                    Text(
-                        value, fontSize = 34.sp, fontWeight = FontWeight.Bold,
-                        color = if (focused) Color.White else if (alwaysOrange) AppColors.orange else AppColors.textPrimary,
-                    )
-                }
-                IconButton(onClick = { step(field, -1) }) { Icon(Icons.Rounded.KeyboardArrowDown, "Earlier ${label.lowercase()}", tint = AppColors.textMuted) }
+        // The selection band behind the middle row.
+        Box(
+            Modifier.fillMaxWidth().padding(horizontal = 24.dp).height(WHEEL_ROW)
+                .background(AppColors.peach, RoundedCornerShape(12.dp)),
+        )
+        Row(horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+            Wheel(
+                values = (1..12).map { it.toString().padStart(2, '0') }, selected = hour12 - 1, loop = true,
+                label = "Hour",
+            ) { onChange(build(it + 1, time.minute, pm)) }
+            Text(":", Modifier.padding(horizontal = 4.dp), fontSize = 30.sp, fontWeight = FontWeight.Bold, color = AppColors.textMuted)
+            Wheel(
+                values = (0..59).map { it.toString().padStart(2, '0') }, selected = time.minute, loop = true,
+                label = "Minute",
+            ) { onChange(build(hour12, it, pm)) }
+            Gap(12.dp)
+            Wheel(values = listOf("AM", "PM"), selected = if (pm) 1 else 0, loop = false, label = "AM or PM") {
+                onChange(build(hour12, time.minute, it == 1))
             }
         }
-        column(0, hour, "Hour")
-        Text(":", Modifier.padding(horizontal = 4.dp), fontSize = 30.sp, fontWeight = FontWeight.Bold, color = AppColors.textMuted)
-        column(1, minute, "Minute")
-        Text(":", Modifier.padding(horizontal = 4.dp), fontSize = 30.sp, fontWeight = FontWeight.Bold, color = AppColors.textMuted)
-        column(2, period, "AM or PM", alwaysOrange = true)
+    }
+}
+
+private val WHEEL_ROW = 52.dp
+private const val WHEEL_LOOPS = 400
+
+/**
+ * A vertical wheel showing three rows; the middle one is [selected].
+ * Fling or drag to scroll, it snaps to a row; tap a row to jump to it.
+ * [loop] wheels wrap around (59 → 00).
+ */
+@Composable
+private fun Wheel(values: List<String>, selected: Int, loop: Boolean, label: String, onSelect: (Int) -> Unit) {
+    val n = values.size
+    val count = if (loop) n * WHEEL_LOOPS else n
+    val start = if (loop) n * (WHEEL_LOOPS / 2) + selected else selected
+    val list = rememberLazyListState(initialFirstVisibleItemIndex = start)
+    val scope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
+    val current by rememberUpdatedState(selected)
+    val report by rememberUpdatedState(onSelect)
+
+    // The row nearest the middle of the wheel.
+    val centre by remember {
+        derivedStateOf {
+            val info = list.layoutInfo
+            val mid = (info.viewportStartOffset + info.viewportEndOffset) / 2
+            info.visibleItemsInfo.minByOrNull { kotlin.math.abs(it.offset + it.size / 2 - mid) }?.index ?: start
+        }
+    }
+    LaunchedEffect(centre) { if (list.isScrollInProgress) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+    // Report the value once the wheel comes to rest.
+    LaunchedEffect(list) {
+        snapshotFlow { list.isScrollInProgress }.filter { !it }.collect {
+            val v = Math.floorMod(centre, n)
+            if (v != current) report(v)
+        }
+    }
+    // Follow a value set from outside (e.g. the editor's default time).
+    LaunchedEffect(selected) {
+        if (!list.isScrollInProgress && Math.floorMod(centre, n) != selected) {
+            list.scrollToItem(if (loop) centre - Math.floorMod(centre, n) + selected else selected)
+        }
+    }
+
+    LazyColumn(
+        state = list,
+        modifier = Modifier.width(76.dp).height(WHEEL_ROW * 3)
+            .semantics { contentDescription = "$label: ${values[Math.floorMod(centre, n)]}" },
+        contentPadding = PaddingValues(vertical = WHEEL_ROW),
+        flingBehavior = rememberSnapFlingBehavior(list),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        items(count) { i ->
+            val isCentre = i == centre
+            Box(
+                Modifier.fillMaxWidth().height(WHEEL_ROW)
+                    .clickable { scope.launch { list.animateScrollToItem(i) } },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    values[i % n],
+                    fontSize = if (isCentre) 34.sp else 24.sp,
+                    fontWeight = if (isCentre) FontWeight.Bold else FontWeight.Medium,
+                    color = if (isCentre) AppColors.orange else AppColors.textMuted,
+                )
+            }
+        }
     }
 }
 
